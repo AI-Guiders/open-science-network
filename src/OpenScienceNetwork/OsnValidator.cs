@@ -86,7 +86,7 @@ public static class OsnValidator
         var sortErrors = new List<string>();
         foreach (var (path, doc) in docs)
         {
-            var docSort = GetExt(doc, "sort");
+            var docSort = doc.GetProfile<OsnNodeMeta>()?.Sort;
             if (string.IsNullOrWhiteSpace(docSort)) continue;
             foreach (var guard in config.SortPurityGuards)
             {
@@ -95,7 +95,7 @@ public static class OsnValidator
                 {
                     if (docs.TryGetValue(dep, out var depDoc))
                     {
-                        var depSort = GetExt(depDoc, "sort");
+                        var depSort = depDoc.GetProfile<OsnNodeMeta>()?.Sort;
                         if (depSort is not null && guard.ForbiddenDependencySorts.Contains(depSort))
                         {
                             sortErrors.Add($"Sort purity error: '{path}' (sort: {docSort}) cannot depend on '{dep}' (sort: {depSort}).");
@@ -119,29 +119,4 @@ public static class OsnValidator
     }
 
     internal static string NormalizeRel(string p) => p.Replace('\\', '/').TrimStart('/');
-
-    internal static string? GetExt(ConceptDocument doc, string key) =>
-        doc.Frontmatter?.Extensions is not null && doc.Frontmatter.Extensions.TryGetValue(key, out var val)
-            ? val?.ToString()
-            : null;
-
-    internal static IReadOnlyList<string> GetExtList(ConceptDocument doc, string key)
-    {
-        if (doc.Frontmatter?.Extensions is null || !doc.Frontmatter.Extensions.TryGetValue(key, out var val) || val is null)
-            return [];
-        if (val is string s)
-            return string.IsNullOrWhiteSpace(s) ? [] : [s];
-        if (val is System.Collections.IEnumerable seq)
-        {
-            var items = new List<string>();
-            foreach (var item in seq)
-            {
-                var str = item?.ToString();
-                if (!string.IsNullOrWhiteSpace(str)) items.Add(str);
-            }
-            return items;
-        }
-        var fallback = val.ToString();
-        return string.IsNullOrWhiteSpace(fallback) ? [] : [fallback];
-    }
 }
