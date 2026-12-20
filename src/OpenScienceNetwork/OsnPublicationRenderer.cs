@@ -136,7 +136,8 @@ public static class OsnPublicationRenderer
                     kindCounters.TryGetValue(roleLabel, out var n);
                     n++;
                     kindCounters[roleLabel] = n;
-                    ast.Add(MakeHeading(3, $"{roleLabel} {n}. {nodeTitle}"));
+                    var cleanTitle = StripNodeCodePrefix(nodeTitle);
+                    ast.Add(MakeHeading(3, $"{roleLabel} {n}. {cleanTitle}"));
                 }
                 else
                 {
@@ -286,6 +287,16 @@ public static class OsnPublicationRenderer
         item.Add(p);
         list.Add(item);
         return list;
+    }
+
+    private static string StripNodeCodePrefix(string title)
+    {
+        var dot = title.IndexOf(". ", StringComparison.Ordinal);
+        if (dot > 0 && dot <= 6 && char.IsDigit(title[0]))
+        {
+            return title[(dot + 2)..];
+        }
+        return title;
     }
 
     private static string FormatRoleLabel(string osnKind, bool isRu) => osnKind switch
