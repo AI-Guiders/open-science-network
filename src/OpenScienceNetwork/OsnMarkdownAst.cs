@@ -8,6 +8,25 @@ using OpenKnowledgeFormat.Serialization;
 
 namespace OpenScienceNetwork;
 
+public enum OsnEntityKind
+{
+    Equation,
+    Constant,
+    Field,
+    Invariant,
+    Object
+}
+
+public enum OsnProofKind
+{
+    Text,
+    Machine,
+    External,
+    Computational,
+    Empirical,
+    Benchmark
+}
+
 public sealed class OsnNodeMeta
 {
     public string? OsnKind { get; set; }

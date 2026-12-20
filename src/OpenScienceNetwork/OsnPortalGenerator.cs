@@ -400,7 +400,7 @@ public static class OsnPortalGenerator
             AddPassportLink(items, labels[key], target, rel, docs);
         }
 
-        if (!string.IsNullOrWhiteSpace(meta.Kind))
+        if (!string.IsNullOrWhiteSpace(meta.Kind) && !string.Equals(fm.Type, "Entity", StringComparison.Ordinal))
         {
             var kindKey = !string.IsNullOrWhiteSpace(meta.Solves)
                 ? "solution_kind"
