@@ -9,6 +9,9 @@
     <Description>Reference .NET library for Open Science Network (OSN) v1 built on OpenKnowledgeFormat (OKF): profile configuration, sort-purity validation, ExperimentPlan/Proof/Problem/Solution resolution, and portal generation.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="labels\*.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\open-knowledge-format\src\OpenKnowledgeFormat\OpenKnowledgeFormat.csproj" Condition="Exists('..\..\..\open-knowledge-format\src\OpenKnowledgeFormat\OpenKnowledgeFormat.csproj')" />
     <PackageReference Include="OpenKnowledgeFormat" Version="0.3.0" Condition="!Exists('..\..\..\open-knowledge-format\src\OpenKnowledgeFormat\OpenKnowledgeFormat.csproj')" />
   </ItemGroup>
