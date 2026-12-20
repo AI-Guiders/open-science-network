@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenScienceNetwork</RootNamespace>
+    <AssemblyName>OpenScienceNetwork</AssemblyName>
+    <PackageId>OpenScienceNetwork</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Dmitry Karataev; AI-Guiders</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Reference .NET library for Open Science Network (OSN) v1 built on OpenKnowledgeFormat (OKF): profile configuration, sort-purity validation, ExperimentPlan/Proof/Problem/Solution resolution, and portal generation.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\open-knowledge-format\src\OpenKnowledgeFormat\OpenKnowledgeFormat.csproj" Condition="Exists('..\..\..\open-knowledge-format\src\OpenKnowledgeFormat\OpenKnowledgeFormat.csproj')" />
+    <PackageReference Include="OpenKnowledgeFormat" Version="0.3.0" Condition="!Exists('..\..\..\open-knowledge-format\src\OpenKnowledgeFormat\OpenKnowledgeFormat.csproj')" />
+  </ItemGroup>
+</Project>

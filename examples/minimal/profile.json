@@ -1,0 +1,14 @@
+{
+  "profile": "open-science-network/v1",
+  "research_dir": ".",
+  "default_label": "Source",
+  "passport_title": "OSN / OKF Passport",
+  "outputs": [
+    { "dir": "../../_site/minimal/ru", "lang": "ru" },
+    { "dir": "../../_site/minimal/en", "lang": "en" }
+  ],
+  "sort_purity_guards": [
+    { "source_sort": "M", "forbidden_dependency_sorts": ["T", "M->T"] }
+  ],
+  "file_prefix_mappings": []
+}

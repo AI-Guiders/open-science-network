@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenScienceNetwork/OpenScienceNetwork.csproj" />
+    <Project Path="src/OpenScienceNetwork.Cli/OpenScienceNetwork.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OpenScienceNetwork.Tests/OpenScienceNetwork.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,7 @@
+bin/
+obj/
+_site/
+*.user
+.vs/
+examples/minimal/_site/
+examples/minimal/index.md
