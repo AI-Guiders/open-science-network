@@ -161,4 +161,37 @@ public sealed class OsnWorkflowTests
             if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
         }
     }
+
+    [Fact]
+    public void WikidataSync_MergesEntitiesIntoCache()
+    {
+        var cache = new Dictionary<string, WikidataCacheEntry>();
+        var apiJson = """
+            {
+              "entities": {
+                "Q3006714": {
+                  "labels": {
+                    "ru": { "value": "гранецентрированная кубическая решётка" },
+                    "en": { "value": "face-centered cubic" }
+                  },
+                  "aliases": {
+                    "ru": [{ "value": "ГЦК" }],
+                    "en": [{ "value": "fcc" }]
+                  },
+                  "claims": {
+                    "P2812": [{ "mainsnak": { "datavalue": { "value": "CubicClosePacking" } } }]
+                  }
+                }
+              },
+              "success": 1
+            }
+            """;
+
+        var merged = OsnWikidataSync.MergeApiResponse(cache, apiJson);
+        Assert.Equal(1, merged);
+        Assert.True(cache.TryGetValue("гранецентрированная кубическая решётка", out var entry));
+        Assert.Equal("Q3006714", entry!.Qid);
+        Assert.Equal("face-centered cubic", entry.LabelEn);
+        Assert.Equal("CubicClosePacking", entry.MathWorldId);
+    }
 }

@@ -3,7 +3,7 @@ using OpenScienceNetwork;
 
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("Usage: osn <validate|build|publish> <profile.json> [publication-rel-path] [-o <output.md>]");
+    Console.Error.WriteLine("Usage: osn <validate|build|publish|wikidata> <profile.json> [publication-rel-path] [-o <output.md>] [--refresh]");
     return 1;
 }
 
@@ -116,6 +116,14 @@ if (command == "publish")
             Console.WriteLine($"Published {key} -> {defaultOut}");
         }
     }
+    return 0;
+}
+
+if (command == "wikidata")
+{
+    var refreshAll = args.Skip(2).Any(a => string.Equals(a, "--refresh", StringComparison.OrdinalIgnoreCase));
+    var sync = await OsnWikidataSync.SyncAsync(baseDir, config, result, refreshAll);
+    Console.WriteLine($"Wikidata sync: TotalQids={sync.TotalQids}, Fetched={sync.FetchedQids}, Cache={sync.CachePath}");
     return 0;
 }
 
