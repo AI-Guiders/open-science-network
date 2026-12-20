@@ -131,11 +131,7 @@ public static class OsnPortalGenerator
         var deps = validation.Graph.GetDependencies(rel);
         if (deps.Count > 0)
         {
-            ast.Add(OsnMarkdownAst.Heading(
-                2,
-                new LiteralInline("Предпосылки (сгенерировано из "),
-                OsnMarkdownAst.Code("depends_on"),
-                new LiteralInline(")")));
+            ast.Add(OsnMarkdownAst.Heading(2, "Предпосылки"));
             ast.Add(OsnMarkdownAst.BulletList(deps.Select(dep =>
                 OsnMarkdownAst.Paragraph(OsnMarkdownAst.Link(RelLink(rel, dep), docs[dep].Frontmatter!.Title ?? dep)))));
         }
@@ -168,7 +164,7 @@ public static class OsnPortalGenerator
         var dependents = validation.Graph.GetDependents(rel);
         if (dependents.Count > 0)
         {
-            ast.Add(OsnMarkdownAst.Heading(2, "Следствия (где используется)"));
+            ast.Add(OsnMarkdownAst.Heading(2, "Следствия"));
             ast.Add(OsnMarkdownAst.BulletList(dependents.Select(dep =>
                 OsnMarkdownAst.Paragraph(OsnMarkdownAst.Link(RelLink(rel, dep), docs[dep].Frontmatter!.Title ?? dep)))));
         }
