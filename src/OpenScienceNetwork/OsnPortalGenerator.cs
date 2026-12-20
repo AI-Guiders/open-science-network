@@ -441,18 +441,17 @@ public static class OsnPortalGenerator
             items.Add(OsnMarkdownAst.Paragraph([.. wdInlines]));
         }
 
-        if (!string.IsNullOrWhiteSpace(meta.HoarePre))
+        void AddHoare(string label, string sym, string? val)
         {
-            items.Add(OsnMarkdownAst.Paragraph(
-                OsnMarkdownAst.Bold("Предусловие "), OsnMarkdownAst.Code("{P}"), OsnMarkdownAst.Bold(":"),
-                new LiteralInline($" {meta.HoarePre}")));
+            if (string.IsNullOrWhiteSpace(val)) return;
+            var emp = new EmphasisInline { DelimiterChar = '*', DelimiterCount = 2 };
+            emp.AppendChild(new LiteralInline($"{label} "));
+            emp.AppendChild(OsnMarkdownAst.Code(sym));
+            emp.AppendChild(new LiteralInline(":"));
+            items.Add(OsnMarkdownAst.Paragraph(emp, new LiteralInline($" {val}")));
         }
-        if (!string.IsNullOrWhiteSpace(meta.HoarePost))
-        {
-            items.Add(OsnMarkdownAst.Paragraph(
-                OsnMarkdownAst.Bold("Постусловие "), OsnMarkdownAst.Code("{Q}"), OsnMarkdownAst.Bold(":"),
-                new LiteralInline($" {meta.HoarePost}")));
-        }
+        AddHoare("Предусловие", "{P}", meta.HoarePre);
+        AddHoare("Постусловие", "{Q}", meta.HoarePost);
 
         var listDoc = new MarkdownDocument();
         listDoc.Add(OsnMarkdownAst.BulletList(items));
