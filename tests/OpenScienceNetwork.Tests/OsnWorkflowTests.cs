@@ -102,7 +102,7 @@ public sealed class OsnWorkflowTests
             File.WriteAllText(Path.Combine(tempBundle, "claims", "lemma-01.md"), """
                 ---
                 type: Claim
-                title: "01. Odd step identity"
+                title: "Odd step identity"
                 description: "Identity for consecutive squares."
                 status: stable
                 sort: M
