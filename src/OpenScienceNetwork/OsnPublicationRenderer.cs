@@ -1,4 +1,3 @@
-using System.Collections;
 using Markdig;
 using Markdig.Extensions.Yaml;
 using Markdig.Renderers.Normalize;
@@ -9,50 +8,51 @@ using OpenKnowledgeFormat.Serialization;
 
 namespace OpenScienceNetwork;
 
-public sealed record PublicationSection(
-    string Heading,
-    string? Intro,
-    string? Outro,
-    bool IncludeProofs,
-    IReadOnlyList<string> Nodes);
+public sealed class PublicationSectionMeta
+{
+    public string Heading { get; set; } = "";
+    public string? Intro { get; set; }
+    public string? Outro { get; set; }
+    public bool IncludeProofs { get; set; } = true;
+    public List<string> Nodes { get; set; } = [];
+}
+
+public sealed class OsnPublicationMeta
+{
+    public List<string> Authors { get; set; } = [];
+    public string? Venue { get; set; }
+    public string? Date { get; set; }
+    public string? Abstract { get; set; }
+    public string? Acknowledgments { get; set; }
+    public string? Language { get; set; }
+    public List<PublicationSectionMeta> Sections { get; set; } = [];
+}
+
+public sealed class OsnNodeMeta
+{
+    public string? OsnKind { get; set; }
+    public string? Kind { get; set; }
+    public string? Prover { get; set; }
+    public string? Theorem { get; set; }
+    public List<string> File { get; set; } = [];
+}
 
 public static class OsnPublicationRenderer
 {
-    public static IReadOnlyList<PublicationSection> ParseSections(ConceptDocument doc)
-    {
-        if (doc.Frontmatter?.Extensions is null ||
-            !doc.Frontmatter.Extensions.TryGetValue("sections", out var raw) ||
-            raw is not IEnumerable seq || raw is string)
-        {
-            return [];
-        }
-
-        var result = new List<PublicationSection>();
-        foreach (var item in seq)
-        {
-            if (item is not IDictionary dict) continue;
-            var heading = ReadString(dict, "heading") ?? "";
-            var intro = ReadString(dict, "intro");
-            var outro = ReadString(dict, "outro");
-            var includeProofs = ReadBool(dict, "include_proofs", defaultValue: true);
-            var nodes = ReadStringList(dict, "nodes");
-            result.Add(new PublicationSection(heading, intro, outro, includeProofs, nodes));
-        }
-        return result;
-    }
-
     public static IReadOnlyList<string> ValidatePublicationNodes(
         string publicationRelPath,
         ConceptDocument doc,
         IReadOnlyDictionary<string, ConceptDocument> allDocs)
     {
+        var meta = doc.GetProfile<OsnPublicationMeta>();
+        if (meta is null) return [];
+
         var errors = new List<string>();
-        var sections = ParseSections(doc);
-        foreach (var sec in sections)
+        foreach (var sec in meta.Sections)
         {
             foreach (var node in sec.Nodes)
             {
-                var norm = node.Replace('\\', '/').TrimStart('/');
+                var norm = OsnValidator.NormalizeRel(node);
                 if (!allDocs.ContainsKey(norm))
                 {
                     errors.Add($"Publication '{publicationRelPath}' references missing node '{norm}' in section '{sec.Heading}'.");
@@ -68,32 +68,27 @@ public static class OsnPublicationRenderer
         OsnProfileConfig config)
     {
         var doc = validation.Documents[publicationRelPath];
+        var pubMeta = doc.GetProfile<OsnPublicationMeta>() ?? new OsnPublicationMeta();
         var title = doc.Frontmatter?.Title ?? publicationRelPath;
         var description = doc.Frontmatter?.Description;
-        var authors = GetExtList(doc, "authors");
-        var venue = GetExt(doc, "venue");
-        var date = GetExt(doc, "date");
-        var abs = GetExt(doc, "abstract");
-        var ack = GetExt(doc, "acknowledgments");
-        var sections = ParseSections(doc);
-        var isRu = (GetExt(doc, "language") ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
+        var isRu = (pubMeta.Language ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
 
-        var proofsByTarget = IndexByExtension(validation.Documents, "proves");
-        var solutionsByTarget = IndexByExtension(validation.Documents, "solves");
+        var proofGraph = ConceptGraph.Build(validation.Documents, dependencyKey: "proves");
+        var solutionGraph = ConceptGraph.Build(validation.Documents, dependencyKey: "solves");
 
         var ast = new MarkdownDocument();
         ast.Add(MakeHeading(1, title));
 
         var metaParts = new List<string>();
-        if (authors.Count > 0) metaParts.Add(string.Join(", ", authors));
-        if (!string.IsNullOrWhiteSpace(venue)) metaParts.Add(venue);
-        if (!string.IsNullOrWhiteSpace(date)) metaParts.Add(date);
+        if (pubMeta.Authors.Count > 0) metaParts.Add(string.Join(", ", pubMeta.Authors));
+        if (!string.IsNullOrWhiteSpace(pubMeta.Venue)) metaParts.Add(pubMeta.Venue);
+        if (!string.IsNullOrWhiteSpace(pubMeta.Date)) metaParts.Add(pubMeta.Date);
         if (metaParts.Count > 0)
         {
             ast.Add(MakeParagraph(MakeEmphasis(string.Join(" · ", metaParts), isDouble: false)));
         }
 
-        var abstractText = !string.IsNullOrWhiteSpace(abs) ? abs : description;
+        var abstractText = !string.IsNullOrWhiteSpace(pubMeta.Abstract) ? pubMeta.Abstract : description;
         if (!string.IsNullOrWhiteSpace(abstractText))
         {
             var quote = new QuoteBlock(null!) { QuoteChar = '>' };
@@ -109,7 +104,7 @@ public static class OsnPublicationRenderer
         AppendAstBody(ast, validation.Bodies[publicationRelPath]);
 
         var kindCounters = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var sec in sections)
+        foreach (var sec in pubMeta.Sections)
         {
             if (!string.IsNullOrWhiteSpace(sec.Heading))
             {
@@ -122,10 +117,12 @@ public static class OsnPublicationRenderer
 
             foreach (var rawNode in sec.Nodes)
             {
-                var nodeRel = rawNode.Replace('\\', '/').TrimStart('/');
+                var nodeRel = OsnValidator.NormalizeRel(rawNode);
                 if (!validation.Documents.TryGetValue(nodeRel, out var nodeDoc)) continue;
+
+                var nodeMeta = nodeDoc.GetProfile<OsnNodeMeta>();
                 var nodeTitle = nodeDoc.Frontmatter?.Title ?? nodeRel;
-                var nodeKind = GetExt(nodeDoc, "osn_kind") ?? nodeDoc.Frontmatter?.Type ?? "";
+                var nodeKind = nodeMeta?.OsnKind ?? nodeDoc.Frontmatter?.Type ?? "";
                 var roleLabel = FormatRoleLabel(nodeKind, isRu);
                 var isBoxedDefinition = string.Equals(nodeKind, "Definition", StringComparison.OrdinalIgnoreCase);
 
@@ -153,15 +150,15 @@ public static class OsnPublicationRenderer
                     ast.Add(new ThematicBreakBlock(null!));
                 }
 
-                if (sec.IncludeProofs && proofsByTarget.TryGetValue(nodeRel, out var proofRels))
+                if (sec.IncludeProofs)
                 {
-                    foreach (var pRel in proofRels.OrderBy(p => p, StringComparer.Ordinal))
+                    foreach (var pRel in proofGraph.GetDependents(nodeRel))
                     {
-                        var pDoc = validation.Documents[pRel];
-                        var pKind = GetExt(pDoc, "kind") ?? "Text";
+                        var pMeta = validation.Documents[pRel].GetProfile<OsnNodeMeta>();
+                        var pKind = pMeta?.Kind ?? "Text";
                         if (string.Equals(pKind, "Machine", StringComparison.OrdinalIgnoreCase))
                         {
-                            ast.Add(MakeMachineProofList(pRel, pDoc, config, isRu));
+                            ast.Add(MakeMachineProofList(pRel, pMeta, config, isRu));
                         }
                         else if (!string.IsNullOrWhiteSpace(validation.Bodies[pRel]))
                         {
@@ -171,14 +168,11 @@ public static class OsnPublicationRenderer
                             AppendAstBody(ast, validation.Bodies[pRel]);
                         }
                     }
-                }
 
-                if (sec.IncludeProofs && solutionsByTarget.TryGetValue(nodeRel, out var solRels))
-                {
-                    foreach (var sRel in solRels.OrderBy(s => s, StringComparer.Ordinal))
+                    foreach (var sRel in solutionGraph.GetDependents(nodeRel))
                     {
-                        var sDoc = validation.Documents[sRel];
-                        var sKind = GetExt(sDoc, "kind") ?? "Text";
+                        var sMeta = validation.Documents[sRel].GetProfile<OsnNodeMeta>();
+                        var sKind = sMeta?.Kind ?? "Text";
                         if (!string.IsNullOrWhiteSpace(validation.Bodies[sRel]))
                         {
                             var suffix = string.Equals(sKind, "Text", StringComparison.OrdinalIgnoreCase) ? "" : $" ({sKind})";
@@ -196,10 +190,10 @@ public static class OsnPublicationRenderer
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(ack))
+        if (!string.IsNullOrWhiteSpace(pubMeta.Acknowledgments))
         {
             ast.Add(MakeHeading(2, isRu ? "Благодарности" : "Acknowledgments"));
-            AppendAstBody(ast, ack);
+            AppendAstBody(ast, pubMeta.Acknowledgments);
         }
 
         return RenderNormalized(ast);
@@ -254,13 +248,13 @@ public static class OsnPublicationRenderer
 
     private static ListBlock MakeMachineProofList(
         string pRel,
-        ConceptDocument pDoc,
+        OsnNodeMeta? pMeta,
         OsnProfileConfig config,
         bool isRu)
     {
-        var prover = GetExt(pDoc, "prover") ?? "Formal";
-        var thm = GetExt(pDoc, "theorem") ?? "";
-        var files = GetExtList(pDoc, "file");
+        var prover = pMeta?.Prover ?? "Formal";
+        var thm = pMeta?.Theorem ?? "";
+        var files = pMeta?.File ?? [];
 
         var p = new ParagraphBlock();
         var inline = new ContainerInline();
@@ -294,25 +288,6 @@ public static class OsnPublicationRenderer
         return list;
     }
 
-    private static Dictionary<string, List<string>> IndexByExtension(
-        IReadOnlyDictionary<string, ConceptDocument> docs,
-        string key)
-    {
-        var index = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var (rel, d) in docs)
-        {
-            var target = GetExt(d, key)?.Replace('\\', '/').TrimStart('/');
-            if (string.IsNullOrWhiteSpace(target)) continue;
-            if (!index.TryGetValue(target, out var list))
-            {
-                list = [];
-                index[target] = list;
-            }
-            list.Add(rel);
-        }
-        return index;
-    }
-
     private static string FormatRoleLabel(string osnKind, bool isRu) => osnKind switch
     {
         "Definition" => isRu ? "Определение" : "Definition",
@@ -336,68 +311,5 @@ public static class OsnPublicationRenderer
             }
         }
         return string.IsNullOrWhiteSpace(config.DefaultFileBase) ? fileRef : $"{config.DefaultFileBase}{fileRef}";
-    }
-
-    private static string? ReadString(IDictionary dict, string key)
-    {
-        foreach (DictionaryEntry entry in dict)
-        {
-            if (string.Equals(entry.Key?.ToString(), key, StringComparison.Ordinal))
-            {
-                return entry.Value?.ToString();
-            }
-        }
-        return null;
-    }
-
-    private static bool ReadBool(IDictionary dict, string key, bool defaultValue)
-    {
-        var raw = ReadString(dict, key);
-        return raw is null ? defaultValue : bool.TryParse(raw, out var b) ? b : defaultValue;
-    }
-
-    private static IReadOnlyList<string> ReadStringList(IDictionary dict, string key)
-    {
-        foreach (DictionaryEntry entry in dict)
-        {
-            if (!string.Equals(entry.Key?.ToString(), key, StringComparison.Ordinal)) continue;
-            if (entry.Value is string s) return string.IsNullOrWhiteSpace(s) ? [] : [s];
-            if (entry.Value is IEnumerable seq)
-            {
-                var items = new List<string>();
-                foreach (var item in seq)
-                {
-                    var str = item?.ToString();
-                    if (!string.IsNullOrWhiteSpace(str)) items.Add(str);
-                }
-                return items;
-            }
-        }
-        return [];
-    }
-
-    private static string? GetExt(ConceptDocument doc, string key) =>
-        doc.Frontmatter?.Extensions is not null && doc.Frontmatter.Extensions.TryGetValue(key, out var val)
-            ? val?.ToString()
-            : null;
-
-    private static IReadOnlyList<string> GetExtList(ConceptDocument doc, string key)
-    {
-        if (doc.Frontmatter?.Extensions is null || !doc.Frontmatter.Extensions.TryGetValue(key, out var val) || val is null)
-        {
-            return [];
-        }
-        if (val is string s) return string.IsNullOrWhiteSpace(s) ? [] : [s];
-        if (val is IEnumerable seq)
-        {
-            var items = new List<string>();
-            foreach (var item in seq)
-            {
-                var str = item?.ToString();
-                if (!string.IsNullOrWhiteSpace(str)) items.Add(str);
-            }
-            return items;
-        }
-        return [];
     }
 }
