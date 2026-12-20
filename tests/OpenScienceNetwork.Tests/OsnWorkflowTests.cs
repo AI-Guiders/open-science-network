@@ -248,4 +248,61 @@ public sealed class OsnWorkflowTests
             if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
         }
     }
+
+    [Fact]
+    public void PortalGenerator_PreservesDisplayMathInLists_WithFourSpaceIndent_AndRawBracketOperators()
+    {
+        var tempBundle = Path.Combine(Path.GetTempPath(), $"osn-math-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempBundle, "claims"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "proofs"));
+        try
+        {
+            File.WriteAllText(Path.Combine(tempBundle, "claims", "c1.md"), """
+                ---
+                type: Claim
+                title: "Operator commutativity"
+                description: "Convolution commutes with coboundary."
+                status: stable
+                ---
+                Statement with [self](c1.md).
+                """);
+            File.WriteAllText(Path.Combine(tempBundle, "proofs", "p1.md"), """
+                ---
+                type: Proof
+                title: "Text proof"
+                description: "Indented math block inside ordered list."
+                status: stable
+                kind: Text
+                proves: "claims/c1.md"
+                ---
+                1. Explicit operator $\mathcal{B}_N[F](x, t)$:
+
+                    $$
+                    \mathcal{B}_N[F](x, t) = \sum_{z} W_N(z)\,F(x - z, t).
+                    $$
+                2. Second item immediately after display math.
+
+                    Continuation after display math.
+                """);
+
+            var outDir = Path.Combine(tempBundle, "out");
+            var config = new OsnProfileConfig(".", "", "", "Source", "Passport", [new OutputTarget(outDir, "en")], [], []);
+            var validation = OsnValidator.Validate(tempBundle, config, updateBundleIndex: false);
+            Assert.True(validation.IsSuccess);
+
+            OsnPortalGenerator.BuildOutputs(tempBundle, config, validation);
+            var rendered = File.ReadAllText(Path.Combine(outDir, "claims", "c1.md"));
+
+            Assert.Contains("    $$\n    \\mathcal{B}_N[F](x, t) = \\sum_{z} W_N(z)\\,F(x - z, t).\n    $$\n\n2.  Second item", rendered);
+            Assert.Contains("\n    Continuation after display math.", rendered);
+            Assert.DoesNotContain("\n        Continuation after display math.", rendered);
+            Assert.DoesNotContain("       $$", rendered);
+            Assert.DoesNotContain("(x, t \"\")", rendered);
+            Assert.DoesNotContain("(c1.md \"\")", rendered);
+        }
+        finally
+        {
+            if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
+        }
+    }
 }
