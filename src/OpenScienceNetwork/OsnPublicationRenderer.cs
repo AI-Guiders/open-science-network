@@ -148,12 +148,12 @@ public static class OsnPublicationRenderer
                 var nodeKind = GetExt(nodeDoc, "osn_kind") ?? nodeDoc.Frontmatter?.Type ?? "";
                 var nodeBody = StripLeadingH1(validation.Bodies[nodeRel]);
 
-                var kindPrefix = string.IsNullOrWhiteSpace(nodeKind) ? "" : $"*{nodeKind}.* ";
-                sb.AppendLine($"### {nodeTitle}");
+                var headingSuffix = string.IsNullOrWhiteSpace(nodeKind) ? "" : $" *({nodeKind})*";
+                sb.AppendLine($"### {nodeTitle}{headingSuffix}");
                 sb.AppendLine();
                 if (!string.IsNullOrWhiteSpace(nodeBody))
                 {
-                    sb.AppendLine(kindPrefix + nodeBody.Trim());
+                    sb.AppendLine(nodeBody.Trim());
                     sb.AppendLine();
                 }
 
@@ -178,7 +178,9 @@ public static class OsnPublicationRenderer
                         }
                         else if (!string.IsNullOrWhiteSpace(pBody))
                         {
-                            sb.AppendLine($"**Доказательство ({pKind}).** {pBody.Trim()}");
+                            sb.AppendLine($"**Доказательство ({pKind}):**");
+                            sb.AppendLine();
+                            sb.AppendLine(pBody.Trim());
                             sb.AppendLine();
                         }
                     }
@@ -193,7 +195,9 @@ public static class OsnPublicationRenderer
                         var sBody = StripLeadingH1(validation.Bodies[sRel]);
                         if (!string.IsNullOrWhiteSpace(sBody))
                         {
-                            sb.AppendLine($"**Решение ({sKind}).** {sBody.Trim()}");
+                            sb.AppendLine($"**Решение ({sKind}):**");
+                            sb.AppendLine();
+                            sb.AppendLine(sBody.Trim());
                             sb.AppendLine();
                         }
                     }
