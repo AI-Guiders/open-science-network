@@ -225,15 +225,23 @@ public sealed class OsnWorkflowTests
                 In DQM we obtain NLSE.
                 """);
 
-            var outDir = Path.Combine(tempBundle, "out");
-            var config = new OsnProfileConfig(".", "", "", "Source", "Passport", [new OutputTarget(outDir, "en")], [], []);
+            var outEn = Path.Combine(tempBundle, "out-en");
+            var outRu = Path.Combine(tempBundle, "out-ru");
+            var profileAbbr = new Dictionary<string, IReadOnlyDictionary<string, string>>
+            {
+                ["ru"] = new Dictionary<string, string> { ["NLSE"] = "Нелинейное уравнение Шрёдингера" },
+                ["en"] = new Dictionary<string, string> { ["NLSE"] = "Nonlinear Schrodinger Equation" }
+            };
+            var config = new OsnProfileConfig(".", "", "", "Source", "Passport", [new OutputTarget(outEn, "en"), new OutputTarget(outRu, "ru")], [], [], Abbr: profileAbbr);
             var validation = OsnValidator.Validate(tempBundle, config, updateBundleIndex: false);
             Assert.True(validation.IsSuccess);
 
             OsnPortalGenerator.BuildOutputs(tempBundle, config, validation);
-            var rendered = File.ReadAllText(Path.Combine(outDir, "claims", "c1.md"));
-            Assert.Contains("*[DQM]: Discrete Quantum Mechanics", rendered);
-            Assert.Contains("*[NLSE]: Nonlinear Schrodinger Equation", rendered);
+            var renderedEn = File.ReadAllText(Path.Combine(outEn, "claims", "c1.md"));
+            var renderedRu = File.ReadAllText(Path.Combine(outRu, "claims", "c1.md"));
+            Assert.Contains("*[DQM]: Discrete Quantum Mechanics", renderedEn);
+            Assert.Contains("*[NLSE]: Nonlinear Schrodinger Equation", renderedEn);
+            Assert.Contains("*[NLSE]: Нелинейное уравнение Шрёдингера", renderedRu);
         }
         finally
         {

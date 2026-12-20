@@ -24,7 +24,6 @@ public static class OsnPortalGenerator
             ? ""
             : Path.GetFullPath(Path.Combine(baseDir, config.WikidataCache));
         var wikidataByQid = LoadWikidataCache(wikidataPath);
-        var abbrMap = CollectAbbreviations(validation.Documents);
 
         var relations = new RelationGraphs(
             Proves: ConceptGraph.Build(validation.Documents, dependencyKey: "proves"),
@@ -36,6 +35,7 @@ public static class OsnPortalGenerator
         foreach (var outputTarget in config.Outputs)
         {
             var labels = OsnLabels.Resolve(outputTarget.Lang, config);
+            var abbrMap = CollectAbbreviations(validation.Documents, outputTarget.Lang, config);
             var outRoot = Path.GetFullPath(Path.Combine(baseDir, outputTarget.Dir));
             if (Directory.Exists(outRoot))
             {
@@ -180,18 +180,48 @@ public static class OsnPortalGenerator
         File.WriteAllText(outPath, rendered, new UTF8Encoding(false));
     }
 
-    private static Dictionary<string, string> CollectAbbreviations(IReadOnlyDictionary<string, ConceptDocument> docs)
+    private static Dictionary<string, string> CollectAbbreviations(
+        IReadOnlyDictionary<string, ConceptDocument> docs,
+        string targetLang,
+        OsnProfileConfig config)
     {
+        var langKey = targetLang.StartsWith("ru", StringComparison.OrdinalIgnoreCase) ? "ru" : "en";
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var rel in docs.Keys.OrderBy(k => k, StringComparer.Ordinal))
         {
             var meta = docs[rel].GetProfile<OsnNodeMeta>();
             if (meta?.Abbr is null) continue;
+            if (!string.IsNullOrWhiteSpace(meta.Language) &&
+                !meta.Language.StartsWith(langKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
             foreach (var (k, v) in meta.Abbr)
             {
                 if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
                 {
                     map[k.Trim()] = v.Trim();
+                }
+            }
+        }
+
+        if (config.Abbr is not null)
+        {
+            if (config.Abbr.TryGetValue(langKey, out var langAbbr))
+            {
+                foreach (var (k, v) in langAbbr)
+                {
+                    if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                        map[k.Trim()] = v.Trim();
+                }
+            }
+            if (!string.Equals(targetLang, langKey, StringComparison.OrdinalIgnoreCase) &&
+                config.Abbr.TryGetValue(targetLang, out var exactAbbr))
+            {
+                foreach (var (k, v) in exactAbbr)
+                {
+                    if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                        map[k.Trim()] = v.Trim();
                 }
             }
         }

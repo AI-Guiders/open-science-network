@@ -16,7 +16,8 @@ public sealed record OsnProfileConfig(
     IReadOnlyList<OutputTarget> Outputs,
     IReadOnlyList<SortPurityGuard> SortPurityGuards,
     IReadOnlyList<PrefixMapping> FilePrefixMappings,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Labels = null)
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Labels = null,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Abbr = null)
 {
     public static OsnProfileConfig Load(string profilePath)
     {
@@ -84,23 +85,31 @@ public sealed record OsnProfileConfig(
             }
         }
 
-        var labels = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-        if (root.TryGetProperty("labels", out var labelsObj) && labelsObj.ValueKind == JsonValueKind.Object)
+        var labels = ReadLangDictionaryMap(root, "labels", StringComparer.OrdinalIgnoreCase);
+        var abbr = ReadLangDictionaryMap(root, "abbr", StringComparer.Ordinal);
+
+        return new OsnProfileConfig(resDir, wdCache, defBase, defLabel, passportTitle, outputs, guards, mappings, labels, abbr);
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ReadLangDictionaryMap(
+        JsonElement root, string propertyName, StringComparer valueKeyComparer)
+    {
+        var result = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty(propertyName, out var obj) && obj.ValueKind == JsonValueKind.Object)
         {
-            foreach (var langProp in labelsObj.EnumerateObject())
+            foreach (var langProp in obj.EnumerateObject())
             {
                 if (langProp.Value.ValueKind != JsonValueKind.Object) continue;
-                var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var map = new Dictionary<string, string>(valueKeyComparer);
                 foreach (var kv in langProp.Value.EnumerateObject())
                 {
                     var val = kv.Value.GetString();
                     if (val is not null) map[kv.Name] = val;
                 }
-                labels[langProp.Name] = map;
+                result[langProp.Name] = map;
             }
         }
-
-        return new OsnProfileConfig(resDir, wdCache, defBase, defLabel, passportTitle, outputs, guards, mappings, labels);
+        return result;
     }
 
     public string ResolveSourceUrl(string fileRef)
