@@ -127,6 +127,9 @@ public static class OsnPublicationRenderer
             }
         }
 
+        var isRu = (GetExt(doc, "language") ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
+        var kindCounters = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var sec in sections)
         {
             if (!string.IsNullOrWhiteSpace(sec.Heading))
@@ -148,12 +151,33 @@ public static class OsnPublicationRenderer
                 var nodeKind = GetExt(nodeDoc, "osn_kind") ?? nodeDoc.Frontmatter?.Type ?? "";
                 var nodeBody = validation.Bodies[nodeRel];
 
-                var headingSuffix = string.IsNullOrWhiteSpace(nodeKind) ? "" : $" *({nodeKind})*";
-                sb.AppendLine($"### {nodeTitle}{headingSuffix}");
+                var roleLabel = FormatRoleLabel(nodeKind, isRu);
+                var isBoxedDefinition = string.Equals(nodeKind, "Definition", StringComparison.OrdinalIgnoreCase);
+                if (!string.IsNullOrWhiteSpace(roleLabel))
+                {
+                    kindCounters.TryGetValue(roleLabel, out var n);
+                    n++;
+                    kindCounters[roleLabel] = n;
+                    if (isBoxedDefinition)
+                    {
+                        sb.AppendLine("---");
+                        sb.AppendLine();
+                    }
+                    sb.AppendLine($"### {roleLabel} {n}. {nodeTitle}");
+                }
+                else
+                {
+                    sb.AppendLine($"### {nodeTitle}");
+                }
                 sb.AppendLine();
                 if (!string.IsNullOrWhiteSpace(nodeBody))
                 {
                     sb.AppendLine(nodeBody.Trim());
+                    sb.AppendLine();
+                }
+                if (isBoxedDefinition)
+                {
+                    sb.AppendLine("---");
                     sb.AppendLine();
                 }
 
@@ -221,6 +245,18 @@ public static class OsnPublicationRenderer
 
         return sb.ToString().TrimEnd() + "\n";
     }
+
+    private static string FormatRoleLabel(string osnKind, bool isRu) => osnKind switch
+    {
+        "Definition" => isRu ? "Определение" : "Definition",
+        "Axiom" => isRu ? "Аксиома" : "Axiom",
+        "Lemma" => isRu ? "Лемма" : "Lemma",
+        "Theorem" => isRu ? "Теорема" : "Theorem",
+        "Corollary" => isRu ? "Следствие" : "Corollary",
+        "Claim" => isRu ? "Утверждение" : "Claim",
+        "Problem" => isRu ? "Задача" : "Problem",
+        _ => osnKind
+    };
 
     private static string ResolveSourceUrl(string fileRef, OsnProfileConfig config)
     {
