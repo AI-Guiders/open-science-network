@@ -165,7 +165,8 @@ public static class OsnPublicationRenderer
                         }
                         else if (!string.IsNullOrWhiteSpace(validation.Bodies[pRel]))
                         {
-                            var label = isRu ? $"Доказательство ({pKind}):" : $"Proof ({pKind}):";
+                            var suffix = string.Equals(pKind, "Text", StringComparison.OrdinalIgnoreCase) ? "" : $" ({pKind})";
+                            var label = isRu ? $"Доказательство{suffix}:" : $"Proof{suffix}:";
                             ast.Add(MakeParagraph(MakeEmphasis(label, isDouble: true)));
                             AppendAstBody(ast, validation.Bodies[pRel]);
                         }
@@ -180,7 +181,8 @@ public static class OsnPublicationRenderer
                         var sKind = GetExt(sDoc, "kind") ?? "Text";
                         if (!string.IsNullOrWhiteSpace(validation.Bodies[sRel]))
                         {
-                            var label = isRu ? $"Решение ({sKind}):" : $"Solution ({sKind}):";
+                            var suffix = string.Equals(sKind, "Text", StringComparison.OrdinalIgnoreCase) ? "" : $" ({sKind})";
+                            var label = isRu ? $"Решение{suffix}:" : $"Solution{suffix}:";
                             ast.Add(MakeParagraph(MakeEmphasis(label, isDouble: true)));
                             AppendAstBody(ast, validation.Bodies[sRel]);
                         }

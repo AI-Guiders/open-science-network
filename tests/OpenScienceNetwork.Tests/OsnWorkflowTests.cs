@@ -152,7 +152,7 @@ public sealed class OsnWorkflowTests
             Assert.Contains("## 1. Main Result", md);
             Assert.Contains("Here is the core identity.", md);
             Assert.Contains("### Claim 1. 01. Odd step identity", md);
-            Assert.Contains("**Proof (Text):**", md);
+            Assert.Contains("**Proof:**", md);
             Assert.Contains("Expand $(n+1)^2$.", md);
             Assert.Contains("End of section.", md);
         }
