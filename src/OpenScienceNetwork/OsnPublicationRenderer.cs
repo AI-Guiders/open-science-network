@@ -63,7 +63,7 @@ public static class OsnPublicationRenderer
         OsnProfileConfig config)
     {
         var doc = validation.Documents[publicationRelPath];
-        var body = StripLeadingH1(validation.Bodies[publicationRelPath]);
+        var body = validation.Bodies[publicationRelPath];
         var title = doc.Frontmatter?.Title ?? publicationRelPath;
         var description = doc.Frontmatter?.Description;
         var authors = GetExtList(doc, "authors");
@@ -146,7 +146,7 @@ public static class OsnPublicationRenderer
                 if (!validation.Documents.TryGetValue(nodeRel, out var nodeDoc)) continue;
                 var nodeTitle = nodeDoc.Frontmatter?.Title ?? nodeRel;
                 var nodeKind = GetExt(nodeDoc, "osn_kind") ?? nodeDoc.Frontmatter?.Type ?? "";
-                var nodeBody = StripLeadingH1(validation.Bodies[nodeRel]);
+                var nodeBody = validation.Bodies[nodeRel];
 
                 var headingSuffix = string.IsNullOrWhiteSpace(nodeKind) ? "" : $" *({nodeKind})*";
                 sb.AppendLine($"### {nodeTitle}{headingSuffix}");
@@ -163,7 +163,7 @@ public static class OsnPublicationRenderer
                     {
                         var pDoc = validation.Documents[pRel];
                         var pKind = GetExt(pDoc, "kind") ?? "Text";
-                        var pBody = StripLeadingH1(validation.Bodies[pRel]);
+                        var pBody = validation.Bodies[pRel];
                         if (string.Equals(pKind, "Machine", StringComparison.OrdinalIgnoreCase))
                         {
                             var prover = GetExt(pDoc, "prover") ?? "Formal";
@@ -192,7 +192,7 @@ public static class OsnPublicationRenderer
                     {
                         var sDoc = validation.Documents[sRel];
                         var sKind = GetExt(sDoc, "kind") ?? "Text";
-                        var sBody = StripLeadingH1(validation.Bodies[sRel]);
+                        var sBody = validation.Bodies[sRel];
                         if (!string.IsNullOrWhiteSpace(sBody))
                         {
                             sb.AppendLine($"**Решение ({sKind}):**");
@@ -233,15 +233,6 @@ public static class OsnPublicationRenderer
             }
         }
         return string.IsNullOrWhiteSpace(config.DefaultFileBase) ? fileRef : $"{config.DefaultFileBase}{fileRef}";
-    }
-
-    private static string StripLeadingH1(string body)
-    {
-        var lines = body.Replace("\r\n", "\n").Split('\n');
-        if (lines.Length == 0 || !lines[0].StartsWith("# ", StringComparison.Ordinal)) return body;
-        var idx = 1;
-        while (idx < lines.Length && string.IsNullOrWhiteSpace(lines[idx])) idx++;
-        return string.Join("\n", lines[idx..]);
     }
 
     private static string? ReadString(IDictionary dict, string key)

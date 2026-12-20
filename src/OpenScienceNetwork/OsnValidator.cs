@@ -1,4 +1,5 @@
 using System.Text;
+using Markdig.Syntax;
 using OpenKnowledgeFormat;
 
 namespace OpenScienceNetwork;
@@ -70,8 +71,15 @@ public static class OsnValidator
             var relNorm = NormalizeRel(c.RelativePath);
             var fullPath = Path.Combine(researchRoot, relNorm.Replace('/', Path.DirectorySeparatorChar));
             var text = File.ReadAllText(fullPath, Encoding.UTF8);
-            docs[relNorm] = ConceptFormatReader.Default.Read(text);
-            bodies[relNorm] = ExtractBody(text);
+            var doc = ConceptFormatReader.Default.Read(text);
+            docs[relNorm] = doc;
+
+            var bodyDoc = ConceptFormatReader.Default.Read(text).WithoutFrontmatter();
+            if (bodyDoc.Ast.Count > 1 && bodyDoc.Ast[1] is HeadingBlock { Level: 1 })
+            {
+                bodyDoc.Ast.RemoveAt(1);
+            }
+            bodies[relNorm] = ConceptFormatReader.Default.Write(bodyDoc).Trim();
         }
 
         var graph = ConceptGraph.Build(docs, dependencyKey: "depends_on");
@@ -111,14 +119,6 @@ public static class OsnValidator
     }
 
     internal static string NormalizeRel(string p) => p.Replace('\\', '/').TrimStart('/');
-
-    internal static string ExtractBody(string text)
-    {
-        var norm = text.Replace("\r\n", "\n");
-        if (!norm.StartsWith("---\n", StringComparison.Ordinal)) return norm;
-        var end = norm.IndexOf("\n---\n", 4, StringComparison.Ordinal);
-        return end >= 0 ? norm[(end + 5)..].TrimStart('\n') : norm;
-    }
 
     internal static string? GetExt(ConceptDocument doc, string key) =>
         doc.Frontmatter?.Extensions is not null && doc.Frontmatter.Extensions.TryGetValue(key, out var val)

@@ -91,20 +91,6 @@ public static class OsnPortalGenerator
         return map;
     }
 
-    private static string StripLeadingH1(string body)
-    {
-        var lines = body.Replace("\r\n", "\n").Split('\n').ToList();
-        if (lines.Count > 0 && lines[0].StartsWith("# ", StringComparison.Ordinal))
-        {
-            lines.RemoveAt(0);
-            while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[0]))
-            {
-                lines.RemoveAt(0);
-            }
-        }
-        return string.Join("\n", lines);
-    }
-
     private static void RenderConceptPage(
         string outRoot,
         string rel,
@@ -231,7 +217,7 @@ public static class OsnPortalGenerator
             lines.Add("");
         }
 
-        var bodyText = StripLeadingH1(bodies[rel]);
+        var bodyText = bodies[rel];
         if (!string.IsNullOrWhiteSpace(bodyText))
         {
             lines.Add(bodyText);
@@ -320,7 +306,7 @@ public static class OsnPortalGenerator
                 lines.Add("");
             }
 
-            var pBody = StripLeadingH1(bodies[pRel]);
+            var pBody = bodies[pRel];
             if (!string.IsNullOrWhiteSpace(pBody))
             {
                 lines.Add(pBody);
