@@ -305,4 +305,90 @@ public sealed class OsnWorkflowTests
             if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
         }
     }
+
+    [Fact]
+    public void PortalGenerator_RendersPredictionsAndNextStepsSeparatelyFromClaimGraph()
+    {
+        var tempBundle = Path.Combine(Path.GetTempPath(), $"osn-pred-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempBundle, "claims"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "predictions"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "next-steps"));
+        try
+        {
+            File.WriteAllText(Path.Combine(tempBundle, "claims", "thm-01.md"), """
+                ---
+                type: Claim
+                title: "Proven theorem"
+                description: "Strictly proved core theorem."
+                status: stable
+                domain: math
+                sort: M
+                osn_kind: Theorem
+                ---
+                Proven statement.
+                """);
+            File.WriteAllText(Path.Combine(tempBundle, "predictions", "pred-01.md"), """
+                ---
+                type: Claim
+                title: "Quantitative prediction"
+                description: "Falsifiable laboratory prediction."
+                status: draft
+                domain: chemistry
+                sort: "M->T"
+                osn_kind: Prediction
+                depends_on:
+                  - claims/thm-01.md
+                ---
+                Prediction statement.
+                """);
+            File.WriteAllText(Path.Combine(tempBundle, "next-steps", "hyp-01.md"), """
+                ---
+                type: Claim
+                title: "Working hypothesis"
+                description: "Open theoretical bridge."
+                status: draft
+                domain: biology
+                sort: "M->T"
+                osn_kind: Hypothesis
+                depends_on:
+                  - claims/thm-01.md
+                ---
+                Hypothesis statement.
+                """);
+
+            var outEn = Path.Combine(tempBundle, "out-en");
+            var outRu = Path.Combine(tempBundle, "out-ru");
+            var config = new OsnProfileConfig(
+                ".", "", "", "Source", "Passport",
+                [new OutputTarget(outEn, "en"), new OutputTarget(outRu, "ru")],
+                [new SortPurityGuard("M", new HashSet<string>(StringComparer.Ordinal) { "T", "M->T" })],
+                []);
+
+            var validation = OsnValidator.Validate(tempBundle, config, updateBundleIndex: true);
+            Assert.True(validation.IsSuccess);
+            Assert.Single(validation.TopologicalClaims);
+            Assert.Equal("claims/thm-01.md", validation.TopologicalClaims[0]);
+
+            var bundleIndex = File.ReadAllText(Path.Combine(tempBundle, "index.md"));
+            Assert.Contains("# Predictions", bundleIndex);
+            Assert.Contains("# Next Steps (Hypotheses)", bundleIndex);
+
+            OsnPortalGenerator.BuildOutputs(tempBundle, config, validation);
+            var indexEn = File.ReadAllText(Path.Combine(outEn, "index.md"));
+            var indexRu = File.ReadAllText(Path.Combine(outRu, "index.md"));
+
+            Assert.Contains("Claim Graph (topological order, 1 claims)", indexEn);
+            Assert.Contains("## Testable Predictions (predictions/)", indexEn);
+            Assert.Contains("`chemistry` — [Quantitative prediction](predictions/pred-01.md)", indexEn);
+            Assert.Contains("## Open Hypotheses (next-steps/)", indexEn);
+            Assert.Contains("`biology` — [Working hypothesis](next-steps/hyp-01.md)", indexEn);
+
+            Assert.Contains("## Проверяемые предсказания (predictions/)", indexRu);
+            Assert.Contains("## Открытые гипотезы (next-steps/)", indexRu);
+        }
+        finally
+        {
+            if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
+        }
+    }
 }

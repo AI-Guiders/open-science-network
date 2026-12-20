@@ -592,6 +592,8 @@ public static class OsnPortalGenerator
         foreach (var (prefix, key, includeDomain) in new (string Prefix, string Key, bool IncludeDomain)[]
         {
             ("publications/", "publications_heading", true),
+            ("predictions/", "predictions_heading", true),
+            ("next-steps/", "hypotheses_heading", true),
             ("plans/", "plans_heading", true),
             ("proofs/", "proofs_heading", false),
             ("problems/", "problems_heading", true),
@@ -600,7 +602,6 @@ public static class OsnPortalGenerator
             ("definitions/", "definitions_heading", true),
             ("operators/", "operators_heading", true),
             ("diary/", "diary_heading", false),
-            ("next-steps/", "hypotheses_heading", false),
         })
         {
             AddIndexGroup(ast, docs, prefix, labels[key], includeDomain);

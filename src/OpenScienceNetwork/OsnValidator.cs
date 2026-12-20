@@ -41,6 +41,7 @@ public static class OsnValidator
                 ["statements"] = "Statements",
                 ["solutions"] = "Solutions",
                 ["publications"] = "Publications",
+                ["predictions"] = "Predictions",
                 ["next-steps"] = "Next Steps (Hypotheses)",
                 ["diary"] = "Research Diary"
             };

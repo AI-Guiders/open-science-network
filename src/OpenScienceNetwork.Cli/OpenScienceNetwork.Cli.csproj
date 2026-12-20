@@ -5,6 +5,7 @@
     <RootNamespace>OpenScienceNetwork.Cli</RootNamespace>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>osn</ToolCommandName>
+    <Version>1.0.3</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\OpenScienceNetwork\OpenScienceNetwork.csproj" />
