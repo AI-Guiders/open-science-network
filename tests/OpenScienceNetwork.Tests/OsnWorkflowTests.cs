@@ -145,6 +145,8 @@ public sealed class OsnWorkflowTests
             Assert.True(validation.IsSuccess);
 
             var md = OsnPublicationRenderer.Render("publications/paper.md", validation, config);
+            var nulIdx = md.IndexOf('\0');
+            Assert.True(nulIdx < 0, $"Found NUL at {nulIdx}: {md[Math.Max(0, nulIdx - 30)..Math.Min(md.Length, nulIdx + 30)].Replace("\0", "<NUL>")}");
             Assert.Contains("# Minimal Paper", md);
             Assert.Contains("*D. Karataev*", md);
             Assert.Contains("## 1. Main Result", md);

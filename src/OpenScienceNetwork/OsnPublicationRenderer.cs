@@ -269,7 +269,7 @@ public static class OsnPublicationRenderer
         if (files.Count > 0)
         {
             var link = new LinkInline { Url = ResolveSourceUrl(files[0], config) };
-            link.AppendChild(new CodeInline(files[0]));
+            link.AppendChild(new CodeInline(files[0]) { Delimiter = '`', DelimiterCount = 1 });
             inline.AppendChild(link);
         }
         else
@@ -280,7 +280,7 @@ public static class OsnPublicationRenderer
         if (!string.IsNullOrWhiteSpace(thm))
         {
             inline.AppendChild(new LiteralInline(" ("));
-            inline.AppendChild(new CodeInline(thm));
+            inline.AppendChild(new CodeInline(thm) { Delimiter = '`', DelimiterCount = 1 });
             inline.AppendChild(new LiteralInline(")"));
         }
         p.Inline = inline;
