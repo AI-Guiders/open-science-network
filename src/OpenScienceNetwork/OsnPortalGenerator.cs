@@ -201,7 +201,7 @@ public static class OsnPortalGenerator
         var pVerifier = pMeta.Prover ?? pMeta.Verifier;
         if (pMeta.File.Count > 0)
         {
-            var verPrefix = !string.IsNullOrWhiteSpace(pVerifier) ? pVerifier : config.ResolveSourceLabel(pMeta.File[0]);
+            var verPrefix = !string.IsNullOrWhiteSpace(pVerifier) ? pVerifier : config.ResolveSourceLabel(pMeta.File[0], labels["default_label"]);
             var inlines = new List<Inline> { OsnMarkdownAst.Italic($"{verPrefix}:"), new LiteralInline(" ") };
             for (var i = 0; i < pMeta.File.Count; i++)
             {
@@ -451,7 +451,7 @@ public static class OsnPortalGenerator
         listDoc.Add(OsnMarkdownAst.BulletList(items));
         var renderedList = OsnMarkdownAst.RenderNormalized(listDoc).TrimEnd('\n');
         var indented = string.Join("\n", renderedList.Split('\n').Select(l => "    " + l));
-        return $"!!! info \"{config.PassportTitle}\"\n{indented}";
+        return $"!!! info \"{labels["passport_title"]}\"\n{indented}";
     }
 
     private static void AddPassportField(List<ParagraphBlock> items, string label, string? value, bool backtick)

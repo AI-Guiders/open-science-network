@@ -116,7 +116,7 @@ public sealed record OsnProfileConfig(
         return string.IsNullOrWhiteSpace(DefaultFileBase) ? fileRef : $"{DefaultFileBase}{fileRef}";
     }
 
-    public string ResolveSourceLabel(string fileRef)
+    public string ResolveSourceLabel(string fileRef, string? fallbackLabel = null)
     {
         foreach (var m in FilePrefixMappings)
         {
@@ -125,6 +125,6 @@ public sealed record OsnProfileConfig(
                 return m.Label;
             }
         }
-        return DefaultLabel;
+        return !string.IsNullOrWhiteSpace(fallbackLabel) ? fallbackLabel : DefaultLabel;
     }
 }
