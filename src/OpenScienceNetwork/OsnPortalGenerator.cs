@@ -33,6 +33,7 @@ public static class OsnPortalGenerator
 
         foreach (var outputTarget in config.Outputs)
         {
+            var labels = OsnLabels.Resolve(outputTarget.Lang, config);
             var outRoot = Path.GetFullPath(Path.Combine(baseDir, outputTarget.Dir));
             if (Directory.Exists(outRoot))
             {
@@ -51,7 +52,8 @@ public static class OsnPortalGenerator
                     relations,
                     i,
                     wikidataByQid,
-                    config);
+                    config,
+                    labels);
             }
 
             foreach (var rel in validation.Documents.Keys.OrderBy(k => k, StringComparer.Ordinal))
@@ -64,10 +66,11 @@ public static class OsnPortalGenerator
                     relations,
                     null,
                     wikidataByQid,
-                    config);
+                    config,
+                    labels);
             }
 
-            RenderPortalIndex(outRoot, outputTarget.Lang, validation.Documents, validation.TopologicalClaims);
+            RenderPortalIndex(outRoot, validation.Documents, validation.TopologicalClaims, labels);
         }
     }
 
@@ -110,35 +113,32 @@ public static class OsnPortalGenerator
         RelationGraphs relations,
         int? topoIndex,
         IReadOnlyDictionary<string, WikidataEntry> wikidataByQid,
-        OsnProfileConfig config)
+        OsnProfileConfig config,
+        OsnLabels labels)
     {
         var docs = validation.Documents;
         var doc = docs[rel];
         var fm = doc.Frontmatter!;
         var meta = doc.GetProfile<OsnNodeMeta>() ?? new OsnNodeMeta();
         var title = fm.Title ?? rel;
-        var kind = meta.OsnKind ?? fm.Type ?? "Note";
-        var status = fm.Status ?? "draft";
-        var lang = meta.Language ?? "ru-RU";
 
         var ast = new MarkdownDocument();
         ast.Add(OsnMarkdownAst.Heading(1, title));
 
-        // MkDocs Material admonition passport block (AST ListBlock rendered with 4-space indent)
-        var passportBlock = BuildPassportAdmonition(rel, fm, meta, topoIndex, validation.TopologicalClaims.Count, docs, wikidataByQid, config);
+        var passportBlock = BuildPassportAdmonition(rel, fm, meta, topoIndex, validation.TopologicalClaims.Count, docs, wikidataByQid, config, labels);
         ast.Add(OsnMarkdownAst.Paragraph(new LiteralInline(passportBlock)));
 
         var deps = validation.Graph.GetDependencies(rel);
         if (deps.Count > 0)
         {
-            ast.Add(OsnMarkdownAst.Heading(2, "Предпосылки"));
+            ast.Add(OsnMarkdownAst.Heading(2, labels["prerequisites"]));
             ast.Add(OsnMarkdownAst.BulletList(deps.Select(dep =>
                 OsnMarkdownAst.Paragraph(OsnMarkdownAst.Link(RelLink(rel, dep), docs[dep].Frontmatter!.Title ?? dep)))));
         }
 
         OsnMarkdownAst.AppendMarkdown(ast, validation.Bodies[rel]);
 
-        var attachedItems = EnumerateAttached(rel, relations)
+        var attachedItems = EnumerateAttached(rel, relations, labels)
             .OrderBy(item => item.Priority)
             .ThenBy(item => item.Path, StringComparer.Ordinal);
 
@@ -157,14 +157,14 @@ public static class OsnPortalGenerator
                 new LiteralInline("): "),
                 OsnMarkdownAst.Link(RelLink(rel, pRel), pTitle)));
 
-            AppendAttachedMetadata(ast, rel, pMeta, docs, config);
+            AppendAttachedMetadata(ast, rel, pMeta, docs, config, labels);
             OsnMarkdownAst.AppendMarkdown(ast, validation.Bodies[pRel]);
         }
 
         var dependents = validation.Graph.GetDependents(rel);
         if (dependents.Count > 0)
         {
-            ast.Add(OsnMarkdownAst.Heading(2, "Следствия"));
+            ast.Add(OsnMarkdownAst.Heading(2, labels["dependents"]));
             ast.Add(OsnMarkdownAst.BulletList(dependents.Select(dep =>
                 OsnMarkdownAst.Paragraph(OsnMarkdownAst.Link(RelLink(rel, dep), docs[dep].Frontmatter!.Title ?? dep)))));
         }
@@ -176,18 +176,18 @@ public static class OsnPortalGenerator
 
     private sealed record AttachedItem(string Path, int Priority, string HeadingVerb, string DefaultKind);
 
-    private static IEnumerable<AttachedItem> EnumerateAttached(string rel, RelationGraphs relations)
+    private static IEnumerable<AttachedItem> EnumerateAttached(string rel, RelationGraphs relations, OsnLabels labels)
     {
         foreach (var p in relations.States.GetDependents(rel))
-            yield return new AttachedItem(p, 0, "Постановка", "Statement");
+            yield return new AttachedItem(p, 0, labels["statement_verb"], "Statement");
         foreach (var p in relations.Verifies.GetDependents(rel))
-            yield return new AttachedItem(p, 0, "План эксперимента", "ExperimentPlan");
+            yield return new AttachedItem(p, 0, labels["plan_verb"], "ExperimentPlan");
         foreach (var p in relations.Proves.GetDependents(rel))
-            yield return new AttachedItem(p, 1, "Доказательство", "Proof");
+            yield return new AttachedItem(p, 1, labels["proof_verb"], "Proof");
         foreach (var p in relations.Solves.GetDependents(rel))
-            yield return new AttachedItem(p, 1, "Решение", "Solution");
+            yield return new AttachedItem(p, 1, labels["solution_verb"], "Solution");
         foreach (var p in relations.Plan.GetDependents(rel))
-            yield return new AttachedItem(p, 1, "Доказательство", "Proof");
+            yield return new AttachedItem(p, 1, labels["proof_verb"], "Proof");
     }
 
     private static void AppendAttachedMetadata(
@@ -195,7 +195,8 @@ public static class OsnPortalGenerator
         string currentRel,
         OsnNodeMeta pMeta,
         IReadOnlyDictionary<string, ConceptDocument> docs,
-        OsnProfileConfig config)
+        OsnProfileConfig config,
+        OsnLabels labels)
     {
         var pVerifier = pMeta.Prover ?? pMeta.Verifier;
         if (pMeta.File.Count > 0)
@@ -226,22 +227,22 @@ public static class OsnPortalGenerator
 
         if (!string.IsNullOrWhiteSpace(pMeta.Citation))
         {
-            var inlines = new List<Inline> { OsnMarkdownAst.Italic("Публикация:"), new LiteralInline($" {pMeta.Citation}") };
+            var inlines = new List<Inline> { OsnMarkdownAst.Italic($"{labels["citation"]}:"), new LiteralInline($" {pMeta.Citation}") };
             if (!string.IsNullOrWhiteSpace(pMeta.Url))
             {
                 inlines.Add(new LiteralInline(" ("));
-                inlines.Add(OsnMarkdownAst.Link(pMeta.Url, "источник"));
+                inlines.Add(OsnMarkdownAst.Link(pMeta.Url, labels["source_link"]));
                 inlines.Add(new LiteralInline(")"));
             }
             ast.Add(OsnMarkdownAst.Paragraph([.. inlines]));
         }
         else if (!string.IsNullOrWhiteSpace(pMeta.Url))
         {
-            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic("Ссылка:"), new LiteralInline(" "), OsnMarkdownAst.Link(pMeta.Url, pMeta.Url)));
+            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic(labels["link"]), new LiteralInline(" "), OsnMarkdownAst.Link(pMeta.Url, pMeta.Url)));
         }
 
         if (!string.IsNullOrWhiteSpace(pMeta.Falsification))
-            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic("Критерий фальсификации:"), new LiteralInline($" {pMeta.Falsification}")));
+            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic($"{labels["falsification"]}:"), new LiteralInline($" {pMeta.Falsification}")));
 
         if (!string.IsNullOrWhiteSpace(pMeta.Plan))
         {
@@ -249,31 +250,31 @@ public static class OsnPortalGenerator
             if (docs.TryGetValue(planRel, out var pPlanDoc))
             {
                 ast.Add(OsnMarkdownAst.Paragraph(
-                    OsnMarkdownAst.Italic("План эксперимента:"),
+                    OsnMarkdownAst.Italic($"{labels["plan"]}:"),
                     new LiteralInline(" "),
                     OsnMarkdownAst.Link(RelLink(currentRel, planRel), pPlanDoc.Frontmatter!.Title ?? planRel)));
             }
         }
 
         if (!string.IsNullOrWhiteSpace(pMeta.StudyDesign))
-            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic("Дизайн (DoE):"), new LiteralInline(" "), OsnMarkdownAst.Code(pMeta.StudyDesign)));
+            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic($"{labels["study_design"]}:"), new LiteralInline(" "), OsnMarkdownAst.Code(pMeta.StudyDesign)));
 
         if (!string.IsNullOrWhiteSpace(pMeta.Uncertainty))
-            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic("Погрешность / мера согласия:"), new LiteralInline($" {pMeta.Uncertainty}")));
+            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Italic($"{labels["uncertainty"]}:"), new LiteralInline($" {pMeta.Uncertainty}")));
 
         if (!string.IsNullOrWhiteSpace(pMeta.Seed) || !string.IsNullOrWhiteSpace(pMeta.RunParameters))
         {
-            var inlines = new List<Inline> { OsnMarkdownAst.Italic("Параметры:"), new LiteralInline(" ") };
+            var inlines = new List<Inline> { OsnMarkdownAst.Italic(labels["parameters"]), new LiteralInline(" ") };
             if (!string.IsNullOrWhiteSpace(pMeta.Seed))
             {
-                inlines.Add(new LiteralInline("сид "));
+                inlines.Add(new LiteralInline($"{labels["seed_word"]} "));
                 inlines.Add(OsnMarkdownAst.Code(pMeta.Seed));
             }
             if (!string.IsNullOrWhiteSpace(pMeta.Seed) && !string.IsNullOrWhiteSpace(pMeta.RunParameters))
                 inlines.Add(new LiteralInline(" · "));
             if (!string.IsNullOrWhiteSpace(pMeta.RunParameters))
             {
-                inlines.Add(new LiteralInline("параметры "));
+                inlines.Add(new LiteralInline($"{labels["params_word"]} "));
                 inlines.Add(OsnMarkdownAst.Code(pMeta.RunParameters));
             }
             ast.Add(OsnMarkdownAst.Paragraph([.. inlines]));
@@ -288,7 +289,8 @@ public static class OsnPortalGenerator
         int totalClaims,
         IReadOnlyDictionary<string, ConceptDocument> docs,
         IReadOnlyDictionary<string, WikidataEntry> wikidataByQid,
-        OsnProfileConfig config)
+        OsnProfileConfig config,
+        OsnLabels labels)
     {
         var kind = meta.OsnKind ?? fm.Type ?? "Note";
         var status = fm.Status ?? "draft";
@@ -298,60 +300,51 @@ public static class OsnPortalGenerator
 
         var firstInlines = new List<Inline>
         {
-            OsnMarkdownAst.Bold("Тип:"), new LiteralInline(" "),
+            OsnMarkdownAst.Bold(labels["type"]), new LiteralInline(" "),
             OsnMarkdownAst.Code(fm.Type ?? "Note"), new LiteralInline(" ("), OsnMarkdownAst.Code(kind), new LiteralInline(")")
         };
-        if (!string.IsNullOrWhiteSpace(meta.Domain))
+        void AddHeaderTag(string key, string? val)
         {
+            if (string.IsNullOrWhiteSpace(val)) return;
             firstInlines.Add(new LiteralInline(" · "));
-            firstInlines.Add(OsnMarkdownAst.Bold("Домен:"));
+            firstInlines.Add(OsnMarkdownAst.Bold(labels[key]));
             firstInlines.Add(new LiteralInline(" "));
-            firstInlines.Add(OsnMarkdownAst.Code(meta.Domain));
+            firstInlines.Add(OsnMarkdownAst.Code(val));
         }
-        if (!string.IsNullOrWhiteSpace(meta.Sort))
-        {
-            firstInlines.Add(new LiteralInline(" · "));
-            firstInlines.Add(OsnMarkdownAst.Bold("Сорт:"));
-            firstInlines.Add(new LiteralInline(" "));
-            firstInlines.Add(OsnMarkdownAst.Code(meta.Sort));
-        }
-        firstInlines.Add(new LiteralInline(" · "));
-        firstInlines.Add(OsnMarkdownAst.Bold("Статус:"));
-        firstInlines.Add(new LiteralInline(" "));
-        firstInlines.Add(OsnMarkdownAst.Code(status));
-        if (topoIndex is int idx)
-        {
-            firstInlines.Add(new LiteralInline(" · "));
-            firstInlines.Add(OsnMarkdownAst.Bold("Порядок в DAG:"));
-            firstInlines.Add(new LiteralInline(" "));
-            firstInlines.Add(OsnMarkdownAst.Code($"{idx + 1}/{totalClaims}"));
-        }
-        firstInlines.Add(new LiteralInline(" · "));
-        firstInlines.Add(OsnMarkdownAst.Bold("Язык:"));
-        firstInlines.Add(new LiteralInline(" "));
-        firstInlines.Add(OsnMarkdownAst.Code(lang));
+        AddHeaderTag("domain", meta.Domain);
+        AddHeaderTag("sort", meta.Sort);
+        AddHeaderTag("status", status);
+        if (topoIndex is int idx) AddHeaderTag("dag_order", $"{idx + 1}/{totalClaims}");
+        AddHeaderTag("language", lang);
         items.Add(OsnMarkdownAst.Paragraph([.. firstInlines]));
 
-        AddPassportField(items, "Сигнатура", meta.Signature, backtick: true);
-        AddPassportLink(items, "Доказывает", meta.Proves, rel, docs);
-        AddPassportLink(items, "Формулирует", meta.States, rel, docs);
-        AddPassportLink(items, "Решает", meta.Solves, rel, docs);
-        AddPassportLink(items, "Проверяет", meta.Verifies, rel, docs);
-        AddPassportLink(items, "План эксперимента", meta.Plan, rel, docs);
+        AddPassportField(items, labels["signature"], meta.Signature, backtick: true);
+
+        foreach (var (key, target) in new (string Key, string? Target)[]
+        {
+            ("proves", meta.Proves),
+            ("states", meta.States),
+            ("solves", meta.Solves),
+            ("verifies", meta.Verifies),
+            ("plan", meta.Plan),
+        })
+        {
+            AddPassportLink(items, labels[key], target, rel, docs);
+        }
 
         if (!string.IsNullOrWhiteSpace(meta.Kind))
         {
-            var kindLabel = !string.IsNullOrWhiteSpace(meta.Solves)
-                ? "Вид решения"
-                : (!string.IsNullOrWhiteSpace(meta.States) ? "Вид постановки" : "Вид доказательства");
-            AddPassportField(items, kindLabel, meta.Kind, backtick: true);
+            var kindKey = !string.IsNullOrWhiteSpace(meta.Solves)
+                ? "solution_kind"
+                : (!string.IsNullOrWhiteSpace(meta.States) ? "statement_kind" : "proof_kind");
+            AddPassportField(items, labels[kindKey], meta.Kind, backtick: true);
         }
 
-        AddPassportField(items, "Прувер / верификатор", meta.Prover ?? meta.Verifier, backtick: true);
+        AddPassportField(items, labels["verifier"], meta.Prover ?? meta.Verifier, backtick: true);
 
         if (meta.File.Count > 0)
         {
-            var label = meta.File.Count == 1 ? "Файл:" : "Файлы:";
+            var label = meta.File.Count == 1 ? labels["file"] : labels["files"];
             var fileInlines = new List<Inline> { OsnMarkdownAst.Bold(label), new LiteralInline(" ") };
             for (var i = 0; i < meta.File.Count; i++)
             {
@@ -362,19 +355,24 @@ public static class OsnPortalGenerator
             items.Add(OsnMarkdownAst.Paragraph([.. fileInlines]));
         }
 
-        AddPassportField(items, "Теорема", meta.Theorem, backtick: true);
-        AddPassportField(items, "Публикация", meta.Citation, backtick: false);
-
         if (!string.IsNullOrWhiteSpace(meta.Url))
-            items.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Bold("Внешняя ссылка:"), new LiteralInline(" "), OsnMarkdownAst.Link(meta.Url, meta.Url)));
+            items.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Bold(labels["external_link"]), new LiteralInline(" "), OsnMarkdownAst.Link(meta.Url, meta.Url)));
 
-        AddPassportField(items, "Критерий фальсификации", meta.Falsification, backtick: false);
-        AddPassportField(items, "Дизайн (DoE)", meta.StudyDesign, backtick: true);
-        AddPassportField(items, "Оборудование", meta.Equipment, backtick: false);
-        AddPassportField(items, "Погрешность / мера согласия", meta.Uncertainty, backtick: false);
-        AddPassportField(items, "Набор данных", meta.Dataset, backtick: true);
-        AddPassportField(items, "Сид / старт", meta.Seed, backtick: true);
-        AddPassportField(items, "Параметры прогона", meta.RunParameters, backtick: true);
+        foreach (var (key, val, backtick) in new (string Key, string? Val, bool Backtick)[]
+        {
+            ("theorem", meta.Theorem, true),
+            ("citation", meta.Citation, false),
+            ("falsification", meta.Falsification, false),
+            ("study_design", meta.StudyDesign, true),
+            ("equipment", meta.Equipment, false),
+            ("uncertainty", meta.Uncertainty, false),
+            ("dataset", meta.Dataset, true),
+            ("seed", meta.Seed, true),
+            ("run_parameters", meta.RunParameters, true),
+        })
+        {
+            AddPassportField(items, labels[key], val, backtick);
+        }
 
         if (!string.IsNullOrWhiteSpace(meta.Entity))
         {
@@ -382,7 +380,7 @@ public static class OsnPortalGenerator
             if (docs.TryGetValue(entityRel, out var entityDoc))
             {
                 items.Add(OsnMarkdownAst.Paragraph(
-                    OsnMarkdownAst.Bold("Сущность:"),
+                    OsnMarkdownAst.Bold(labels["entity"]),
                     new LiteralInline(" "),
                     OsnMarkdownAst.Link(RelLink(rel, entityRel), entityDoc.Frontmatter!.Title ?? entityRel)));
                 var entityMeta = entityDoc.GetProfile<OsnNodeMeta>();
@@ -395,7 +393,7 @@ public static class OsnPortalGenerator
                     {
                         var twinSortLabel = string.Equals(meta.Sort, "M", StringComparison.Ordinal) ? "T" : "M";
                         items.Add(OsnMarkdownAst.Paragraph(
-                            OsnMarkdownAst.Bold($"Парный сорт ({twinSortLabel}):"),
+                            OsnMarkdownAst.Bold(labels.Format("paired_sort", twinSortLabel)),
                             new LiteralInline(" "),
                             OsnMarkdownAst.Link(RelLink(rel, twinRel), twinDoc.Frontmatter!.Title ?? twinRel)));
                     }
@@ -403,13 +401,13 @@ public static class OsnPortalGenerator
             }
         }
 
-        AddPassportLink(items, "Представление в сорте M", meta.SortM, rel, docs);
-        AddPassportLink(items, "Представление в сорте T", meta.SortT, rel, docs);
+        AddPassportLink(items, labels["sort_m"], meta.SortM, rel, docs);
+        AddPassportLink(items, labels["sort_t"], meta.SortT, rel, docs);
 
         if (!string.IsNullOrWhiteSpace(meta.Wikidata))
         {
             var qid = meta.Wikidata;
-            var wdInlines = new List<Inline> { OsnMarkdownAst.Bold("Wikidata / Справочники:"), new LiteralInline(" ") };
+            var wdInlines = new List<Inline> { OsnMarkdownAst.Bold(labels["wikidata"]), new LiteralInline(" ") };
             if (wikidataByQid.TryGetValue(qid, out var wd))
             {
                 var wdUrl = $"https://www.wikidata.org/wiki/{qid}";
@@ -437,17 +435,17 @@ public static class OsnPortalGenerator
             items.Add(OsnMarkdownAst.Paragraph([.. wdInlines]));
         }
 
-        void AddHoare(string label, string sym, string? val)
+        void AddHoare(string key, string sym, string? val)
         {
             if (string.IsNullOrWhiteSpace(val)) return;
             var emp = new EmphasisInline { DelimiterChar = '*', DelimiterCount = 2 };
-            emp.AppendChild(new LiteralInline($"{label} "));
+            emp.AppendChild(new LiteralInline($"{labels[key]} "));
             emp.AppendChild(OsnMarkdownAst.Code(sym));
             emp.AppendChild(new LiteralInline(":"));
             items.Add(OsnMarkdownAst.Paragraph(emp, new LiteralInline($" {val}")));
         }
-        AddHoare("Предусловие", "{P}", meta.HoarePre);
-        AddHoare("Постусловие", "{Q}", meta.HoarePost);
+        AddHoare("precondition", "{P}", meta.HoarePre);
+        AddHoare("postcondition", "{Q}", meta.HoarePost);
 
         var listDoc = new MarkdownDocument();
         listDoc.Add(OsnMarkdownAst.BulletList(items));
@@ -480,27 +478,24 @@ public static class OsnPortalGenerator
 
     private static void RenderPortalIndex(
         string outRoot,
-        string langCode,
         IReadOnlyDictionary<string, ConceptDocument> docs,
-        IReadOnlyList<string> topoClaims)
+        IReadOnlyList<string> topoClaims,
+        OsnLabels labels)
     {
         Directory.CreateDirectory(outRoot);
         var ast = new MarkdownDocument();
-        var isEn = langCode == "en";
 
-        ast.Add(OsnMarkdownAst.Heading(1, isEn ? "Research Bundle (OKF / OSN)" : "Исследовательский бандл (OKF / OSN)"));
+        ast.Add(OsnMarkdownAst.Heading(1, labels["bundle_title"]));
         ast.Add(OsnMarkdownAst.Paragraph(
-            new LiteralInline(isEn ? "Generated automatically from the OKF bundle via " : "Сгенерировано автоматически из OKF-бандла с помощью "),
+            new LiteralInline(labels["bundle_subtitle_prefix"]),
             OsnMarkdownAst.Code("OpenScienceNetwork"),
-            new LiteralInline(".")));
+            new LiteralInline(labels["bundle_subtitle_suffix"])));
 
-        AddIndexGroup(ast, docs, "theories/", isEn ? "Theories (Theory)" : "Теории (Theory)", includeDomain: false);
+        AddIndexGroup(ast, docs, "theories/", labels["theories_heading"], includeDomain: false);
 
         if (topoClaims.Count > 0)
         {
-            ast.Add(OsnMarkdownAst.Heading(
-                2,
-                isEn ? $"Claim Graph (topological order, {topoClaims.Count} claims)" : $"Граф утверждений (топологический порядок, {topoClaims.Count} шт.)"));
+            ast.Add(OsnMarkdownAst.Heading(2, labels.Format("claim_graph_heading", topoClaims.Count)));
 
             var items = topoClaims.Select(c =>
             {
@@ -526,16 +521,22 @@ public static class OsnPortalGenerator
             ast.Add(OsnMarkdownAst.BulletList(items, ordered: true));
         }
 
-        AddIndexGroup(ast, docs, "publications/", isEn ? "Publications (Publication)" : "Публикации (Publication)", includeDomain: true);
-        AddIndexGroup(ast, docs, "plans/", isEn ? "Experiment Plans (ExperimentPlan)" : "Планы экспериментов (ExperimentPlan)", includeDomain: true);
-        AddIndexGroup(ast, docs, "proofs/", isEn ? "Proofs (Proof)" : "Доказательства (Proof)", includeDomain: false);
-        AddIndexGroup(ast, docs, "problems/", isEn ? "Problems (Problem)" : "Задачи (Problem)", includeDomain: true);
-        AddIndexGroup(ast, docs, "solutions/", isEn ? "Solutions (Solution)" : "Решения (Solution)", includeDomain: false);
-        AddIndexGroup(ast, docs, "entities/", isEn ? "Entities (Entity)" : "Сущности (Entity)", includeDomain: true);
-        AddIndexGroup(ast, docs, "definitions/", isEn ? "Definitions (Definition)" : "Определения (Definition)", includeDomain: true);
-        AddIndexGroup(ast, docs, "operators/", isEn ? "Operators (Operator)" : "Операторы (Operator)", includeDomain: true);
-        AddIndexGroup(ast, docs, "diary/", isEn ? "Research Diary" : "Записи исследовательского дневника", includeDomain: false);
-        AddIndexGroup(ast, docs, "next-steps/", isEn ? "Open Hypotheses (next-steps/)" : "Открытые гипотезы (next-steps/)", includeDomain: false);
+        foreach (var (prefix, key, includeDomain) in new (string Prefix, string Key, bool IncludeDomain)[]
+        {
+            ("publications/", "publications_heading", true),
+            ("plans/", "plans_heading", true),
+            ("proofs/", "proofs_heading", false),
+            ("problems/", "problems_heading", true),
+            ("solutions/", "solutions_heading", false),
+            ("entities/", "entities_heading", true),
+            ("definitions/", "definitions_heading", true),
+            ("operators/", "operators_heading", true),
+            ("diary/", "diary_heading", false),
+            ("next-steps/", "hypotheses_heading", false),
+        })
+        {
+            AddIndexGroup(ast, docs, prefix, labels[key], includeDomain);
+        }
 
         File.WriteAllText(Path.Combine(outRoot, "index.md"), OsnMarkdownAst.RenderNormalized(ast), new UTF8Encoding(false));
     }

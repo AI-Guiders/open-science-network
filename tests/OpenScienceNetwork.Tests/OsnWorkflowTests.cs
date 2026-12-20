@@ -31,12 +31,12 @@ public sealed class OsnWorkflowTests
             OsnPortalGenerator.BuildOutputs(exampleDir, config, result);
 
             var claimPage = File.ReadAllText(Path.Combine(tempSite, "claims", "lemma-01.md"));
-            Assert.Contains("План эксперимента", claimPage);
-            Assert.Contains("Доказательство (`Text`)", claimPage);
-            Assert.Contains("Доказательство (`Computational`)", claimPage);
+            Assert.Contains("Experiment Plan", claimPage);
+            Assert.Contains("Proof (`Text`)", claimPage);
+            Assert.Contains("Proof (`Computational`)", claimPage);
 
             var problemPage = File.ReadAllText(Path.Combine(tempSite, "problems", "prob-01.md"));
-            Assert.Contains("Решение (`Text`)", problemPage);
+            Assert.Contains("Solution (`Text`)", problemPage);
         }
         finally
         {

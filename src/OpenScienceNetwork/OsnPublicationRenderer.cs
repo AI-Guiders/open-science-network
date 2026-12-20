@@ -58,7 +58,7 @@ public static class OsnPublicationRenderer
         var pubMeta = doc.GetProfile<OsnPublicationMeta>() ?? new OsnPublicationMeta();
         var title = doc.Frontmatter?.Title ?? publicationRelPath;
         var description = doc.Frontmatter?.Description;
-        var isRu = (pubMeta.Language ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
+        var labels = OsnLabels.Resolve(pubMeta.Language, config);
 
         var proofGraph = ConceptGraph.Build(validation.Documents, dependencyKey: "proves");
         var solutionGraph = ConceptGraph.Build(validation.Documents, dependencyKey: "solves");
@@ -80,7 +80,7 @@ public static class OsnPublicationRenderer
         {
             var quote = new QuoteBlock(null!) { QuoteChar = '>' };
             quote.Add(OsnMarkdownAst.Paragraph(
-                OsnMarkdownAst.Bold(isRu ? "Аннотация." : "Abstract."),
+                OsnMarkdownAst.Bold(labels["abstract"]),
                 new LiteralInline(" " + abstractText.Trim())));
             ast.Add(quote);
         }
@@ -107,7 +107,7 @@ public static class OsnPublicationRenderer
                 var nodeMeta = nodeDoc.GetProfile<OsnNodeMeta>();
                 var nodeTitle = nodeDoc.Frontmatter?.Title ?? nodeRel;
                 var nodeKind = nodeMeta?.OsnKind ?? nodeDoc.Frontmatter?.Type ?? "";
-                var roleLabel = FormatRoleLabel(nodeKind, isRu);
+                var roleLabel = labels.RoleLabel(nodeKind);
                 var isBoxedDefinition = string.Equals(nodeKind, "Definition", StringComparison.OrdinalIgnoreCase);
 
                 if (isBoxedDefinition)
@@ -142,13 +142,12 @@ public static class OsnPublicationRenderer
                         var pKind = pMeta?.Kind ?? "Text";
                         if (string.Equals(pKind, "Machine", StringComparison.OrdinalIgnoreCase))
                         {
-                            ast.Add(MakeMachineProofList(pRel, pMeta, config, isRu));
+                            ast.Add(MakeMachineProofList(pRel, pMeta, config, labels));
                         }
                         else if (!string.IsNullOrWhiteSpace(validation.Bodies[pRel]))
                         {
                             var suffix = string.Equals(pKind, "Text", StringComparison.OrdinalIgnoreCase) ? "" : $" ({pKind})";
-                            var label = isRu ? $"Доказательство{suffix}:" : $"Proof{suffix}:";
-                            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Bold(label)));
+                            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Bold($"{labels["proof_verb"]}{suffix}:")));
                             OsnMarkdownAst.AppendMarkdown(ast, validation.Bodies[pRel]);
                         }
                     }
@@ -160,8 +159,7 @@ public static class OsnPublicationRenderer
                         if (!string.IsNullOrWhiteSpace(validation.Bodies[sRel]))
                         {
                             var suffix = string.Equals(sKind, "Text", StringComparison.OrdinalIgnoreCase) ? "" : $" ({sKind})";
-                            var label = isRu ? $"Решение{suffix}:" : $"Solution{suffix}:";
-                            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Bold(label)));
+                            ast.Add(OsnMarkdownAst.Paragraph(OsnMarkdownAst.Bold($"{labels["solution_verb"]}{suffix}:")));
                             OsnMarkdownAst.AppendMarkdown(ast, validation.Bodies[sRel]);
                         }
                     }
@@ -176,7 +174,7 @@ public static class OsnPublicationRenderer
 
         if (!string.IsNullOrWhiteSpace(pubMeta.Acknowledgments))
         {
-            ast.Add(OsnMarkdownAst.Heading(2, isRu ? "Благодарности" : "Acknowledgments"));
+            ast.Add(OsnMarkdownAst.Heading(2, labels["acknowledgments"]));
             OsnMarkdownAst.AppendMarkdown(ast, pubMeta.Acknowledgments);
         }
 
@@ -187,7 +185,7 @@ public static class OsnPublicationRenderer
         string pRel,
         OsnNodeMeta? pMeta,
         OsnProfileConfig config,
-        bool isRu)
+        OsnLabels labels)
     {
         var prover = pMeta?.Prover ?? "Formal";
         var thm = pMeta?.Theorem ?? "";
@@ -195,7 +193,7 @@ public static class OsnPublicationRenderer
 
         var inlines = new List<Inline>
         {
-            OsnMarkdownAst.Bold(isRu ? $"Формальная верификация ({prover}):" : $"Formal verification ({prover}):"),
+            OsnMarkdownAst.Bold(labels.Format("formal_verification", prover)),
             new LiteralInline(" ")
         };
 
@@ -217,16 +215,4 @@ public static class OsnPublicationRenderer
 
         return OsnMarkdownAst.BulletList([OsnMarkdownAst.Paragraph([.. inlines])]);
     }
-
-    private static string FormatRoleLabel(string osnKind, bool isRu) => osnKind switch
-    {
-        "Definition" => isRu ? "Определение" : "Definition",
-        "Axiom" => isRu ? "Аксиома" : "Axiom",
-        "Lemma" => isRu ? "Лемма" : "Lemma",
-        "Theorem" => isRu ? "Теорема" : "Theorem",
-        "Corollary" => isRu ? "Следствие" : "Corollary",
-        "Claim" => isRu ? "Утверждение" : "Claim",
-        "Problem" => isRu ? "Задача" : "Problem",
-        _ => osnKind
-    };
 }

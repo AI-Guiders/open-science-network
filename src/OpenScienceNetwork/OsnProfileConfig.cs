@@ -15,7 +15,8 @@ public sealed record OsnProfileConfig(
     string PassportTitle,
     IReadOnlyList<OutputTarget> Outputs,
     IReadOnlyList<SortPurityGuard> SortPurityGuards,
-    IReadOnlyList<PrefixMapping> FilePrefixMappings)
+    IReadOnlyList<PrefixMapping> FilePrefixMappings,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Labels = null)
 {
     public static OsnProfileConfig Load(string profilePath)
     {
@@ -83,7 +84,23 @@ public sealed record OsnProfileConfig(
             }
         }
 
-        return new OsnProfileConfig(resDir, wdCache, defBase, defLabel, passportTitle, outputs, guards, mappings);
+        var labels = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("labels", out var labelsObj) && labelsObj.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var langProp in labelsObj.EnumerateObject())
+            {
+                if (langProp.Value.ValueKind != JsonValueKind.Object) continue;
+                var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in langProp.Value.EnumerateObject())
+                {
+                    var val = kv.Value.GetString();
+                    if (val is not null) map[kv.Name] = val;
+                }
+                labels[langProp.Name] = map;
+            }
+        }
+
+        return new OsnProfileConfig(resDir, wdCache, defBase, defLabel, passportTitle, outputs, guards, mappings, labels);
     }
 
     public string ResolveSourceUrl(string fileRef)
