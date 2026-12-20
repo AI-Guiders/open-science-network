@@ -14,6 +14,7 @@
 | `Problem` | `Problem` | `depends_on:` |
 | `Statement` | `Statement` | `states:` |
 | `Solution` | `Solution` | `solves:`, `kind:`, `file:` |
+| `Publication` | `Publication` | `authors:`, `venue:`, `date:`, `abstract:`, `sections:` (`heading`, `intro`, `nodes`, `outro`, `include_proofs`), `acknowledgments:` |
 | `Note` | `Observation \| Note` | `depends_on:` (эпизоды дневника исследования) |
 
 ## 2. Декларативный профиль `profile.json`

@@ -13,6 +13,7 @@ public static class OsnBundleProfile
             "falsification", "source_url", "experiment_ref", "completeness", "open_questions",
             "plan", "verifies", "study_design", "equipment", "uncertainty", "dataset", "seed", "run_parameters",
             "language", "domain", "wikidata", "signature", "sort", "entity", "sort_m", "sort_t",
-            "proves", "states", "solves", "kind", "verifier", "prover", "file", "theorem", "citation", "url"
+            "proves", "states", "solves", "kind", "verifier", "prover", "file", "theorem", "citation", "url",
+            "authors", "venue", "date", "sections", "abstract", "acknowledgments"
         ]);
 }

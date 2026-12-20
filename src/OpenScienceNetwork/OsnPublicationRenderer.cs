@@ -1,0 +1,305 @@
+using System.Collections;
+using System.Text;
+using OpenKnowledgeFormat;
+
+namespace OpenScienceNetwork;
+
+public sealed record PublicationSection(
+    string Heading,
+    string? Intro,
+    string? Outro,
+    bool IncludeProofs,
+    IReadOnlyList<string> Nodes);
+
+public static class OsnPublicationRenderer
+{
+    public static IReadOnlyList<PublicationSection> ParseSections(ConceptDocument doc)
+    {
+        if (doc.Frontmatter?.Extensions is null ||
+            !doc.Frontmatter.Extensions.TryGetValue("sections", out var raw) ||
+            raw is not IEnumerable seq || raw is string)
+        {
+            return [];
+        }
+
+        var result = new List<PublicationSection>();
+        foreach (var item in seq)
+        {
+            if (item is not IDictionary dict) continue;
+            var heading = ReadString(dict, "heading") ?? "";
+            var intro = ReadString(dict, "intro");
+            var outro = ReadString(dict, "outro");
+            var includeProofs = ReadBool(dict, "include_proofs", defaultValue: true);
+            var nodes = ReadStringList(dict, "nodes");
+            result.Add(new PublicationSection(heading, intro, outro, includeProofs, nodes));
+        }
+        return result;
+    }
+
+    public static IReadOnlyList<string> ValidatePublicationNodes(
+        string publicationRelPath,
+        ConceptDocument doc,
+        IReadOnlyDictionary<string, ConceptDocument> allDocs)
+    {
+        var errors = new List<string>();
+        var sections = ParseSections(doc);
+        foreach (var sec in sections)
+        {
+            foreach (var node in sec.Nodes)
+            {
+                var norm = node.Replace('\\', '/').TrimStart('/');
+                if (!allDocs.ContainsKey(norm))
+                {
+                    errors.Add($"Publication '{publicationRelPath}' references missing node '{norm}' in section '{sec.Heading}'.");
+                }
+            }
+        }
+        return errors;
+    }
+
+    public static string Render(
+        string publicationRelPath,
+        OsnValidationResult validation,
+        OsnProfileConfig config)
+    {
+        var doc = validation.Documents[publicationRelPath];
+        var body = StripLeadingH1(validation.Bodies[publicationRelPath]);
+        var title = doc.Frontmatter?.Title ?? publicationRelPath;
+        var description = doc.Frontmatter?.Description;
+        var authors = GetExtList(doc, "authors");
+        var venue = GetExt(doc, "venue");
+        var date = GetExt(doc, "date");
+        var abs = GetExt(doc, "abstract");
+        var ack = GetExt(doc, "acknowledgments");
+        var sections = ParseSections(doc);
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"# {title}");
+        sb.AppendLine();
+
+        if (authors.Count > 0 || !string.IsNullOrWhiteSpace(venue) || !string.IsNullOrWhiteSpace(date))
+        {
+            var metaParts = new List<string>();
+            if (authors.Count > 0) metaParts.Add(string.Join(", ", authors));
+            if (!string.IsNullOrWhiteSpace(venue)) metaParts.Add(venue);
+            if (!string.IsNullOrWhiteSpace(date)) metaParts.Add(date);
+            sb.AppendLine($"*{string.Join(" · ", metaParts)}*");
+            sb.AppendLine();
+        }
+
+        var abstractText = !string.IsNullOrWhiteSpace(abs) ? abs : description;
+        if (!string.IsNullOrWhiteSpace(abstractText))
+        {
+            sb.AppendLine("> **Аннотация.** " + abstractText.Trim());
+            sb.AppendLine();
+        }
+
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            sb.AppendLine(body.Trim());
+            sb.AppendLine();
+        }
+
+        // Index proofs, plans, solutions by target path
+        var proofsByTarget = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var solutionsByTarget = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (rel, d) in validation.Documents)
+        {
+            var proves = GetExt(d, "proves")?.Replace('\\', '/').TrimStart('/');
+            if (!string.IsNullOrWhiteSpace(proves))
+            {
+                if (!proofsByTarget.TryGetValue(proves, out var list))
+                {
+                    list = [];
+                    proofsByTarget[proves] = list;
+                }
+                list.Add(rel);
+            }
+            var solves = GetExt(d, "solves")?.Replace('\\', '/').TrimStart('/');
+            if (!string.IsNullOrWhiteSpace(solves))
+            {
+                if (!solutionsByTarget.TryGetValue(solves, out var list))
+                {
+                    list = [];
+                    solutionsByTarget[solves] = list;
+                }
+                list.Add(rel);
+            }
+        }
+
+        foreach (var sec in sections)
+        {
+            if (!string.IsNullOrWhiteSpace(sec.Heading))
+            {
+                sb.AppendLine($"## {sec.Heading}");
+                sb.AppendLine();
+            }
+            if (!string.IsNullOrWhiteSpace(sec.Intro))
+            {
+                sb.AppendLine(sec.Intro.Trim());
+                sb.AppendLine();
+            }
+
+            foreach (var rawNode in sec.Nodes)
+            {
+                var nodeRel = rawNode.Replace('\\', '/').TrimStart('/');
+                if (!validation.Documents.TryGetValue(nodeRel, out var nodeDoc)) continue;
+                var nodeTitle = nodeDoc.Frontmatter?.Title ?? nodeRel;
+                var nodeKind = GetExt(nodeDoc, "osn_kind") ?? nodeDoc.Frontmatter?.Type ?? "";
+                var nodeBody = StripLeadingH1(validation.Bodies[nodeRel]);
+
+                var kindPrefix = string.IsNullOrWhiteSpace(nodeKind) ? "" : $"*{nodeKind}.* ";
+                sb.AppendLine($"### {nodeTitle}");
+                sb.AppendLine();
+                if (!string.IsNullOrWhiteSpace(nodeBody))
+                {
+                    sb.AppendLine(kindPrefix + nodeBody.Trim());
+                    sb.AppendLine();
+                }
+
+                if (sec.IncludeProofs && proofsByTarget.TryGetValue(nodeRel, out var proofRels))
+                {
+                    foreach (var pRel in proofRels.OrderBy(p => p, StringComparer.Ordinal))
+                    {
+                        var pDoc = validation.Documents[pRel];
+                        var pKind = GetExt(pDoc, "kind") ?? "Text";
+                        var pBody = StripLeadingH1(validation.Bodies[pRel]);
+                        if (string.Equals(pKind, "Machine", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var prover = GetExt(pDoc, "prover") ?? "Formal";
+                            var thm = GetExt(pDoc, "theorem") ?? "";
+                            var files = GetExtList(pDoc, "file");
+                            var fileLink = files.Count > 0
+                                ? $"[`{files[0]}`]({ResolveSourceUrl(files[0], config)})"
+                                : pRel;
+                            var thmText = string.IsNullOrWhiteSpace(thm) ? "" : $" (`{thm}`)";
+                            sb.AppendLine($"- **Формальная верификация ({prover}):** {fileLink}{thmText}");
+                            sb.AppendLine();
+                        }
+                        else if (!string.IsNullOrWhiteSpace(pBody))
+                        {
+                            sb.AppendLine($"**Доказательство ({pKind}).** {pBody.Trim()}");
+                            sb.AppendLine();
+                        }
+                    }
+                }
+
+                if (sec.IncludeProofs && solutionsByTarget.TryGetValue(nodeRel, out var solRels))
+                {
+                    foreach (var sRel in solRels.OrderBy(s => s, StringComparer.Ordinal))
+                    {
+                        var sDoc = validation.Documents[sRel];
+                        var sKind = GetExt(sDoc, "kind") ?? "Text";
+                        var sBody = StripLeadingH1(validation.Bodies[sRel]);
+                        if (!string.IsNullOrWhiteSpace(sBody))
+                        {
+                            sb.AppendLine($"**Решение ({sKind}).** {sBody.Trim()}");
+                            sb.AppendLine();
+                        }
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(sec.Outro))
+            {
+                sb.AppendLine(sec.Outro.Trim());
+                sb.AppendLine();
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(ack))
+        {
+            sb.AppendLine("## Благодарности");
+            sb.AppendLine();
+            sb.AppendLine(ack.Trim());
+            sb.AppendLine();
+        }
+
+        return sb.ToString().TrimEnd() + "\n";
+    }
+
+    private static string ResolveSourceUrl(string fileRef, OsnProfileConfig config)
+    {
+        foreach (var m in config.FilePrefixMappings)
+        {
+            if (fileRef.StartsWith(m.Prefix, StringComparison.Ordinal))
+            {
+                var rel = m.StripPrefix ? fileRef[m.Prefix.Length..] : fileRef;
+                return $"{m.BaseUrl}{rel}";
+            }
+        }
+        return string.IsNullOrWhiteSpace(config.DefaultFileBase) ? fileRef : $"{config.DefaultFileBase}{fileRef}";
+    }
+
+    private static string StripLeadingH1(string body)
+    {
+        var lines = body.Replace("\r\n", "\n").Split('\n');
+        if (lines.Length == 0 || !lines[0].StartsWith("# ", StringComparison.Ordinal)) return body;
+        var idx = 1;
+        while (idx < lines.Length && string.IsNullOrWhiteSpace(lines[idx])) idx++;
+        return string.Join("\n", lines[idx..]);
+    }
+
+    private static string? ReadString(IDictionary dict, string key)
+    {
+        foreach (DictionaryEntry entry in dict)
+        {
+            if (string.Equals(entry.Key?.ToString(), key, StringComparison.Ordinal))
+            {
+                return entry.Value?.ToString();
+            }
+        }
+        return null;
+    }
+
+    private static bool ReadBool(IDictionary dict, string key, bool defaultValue)
+    {
+        var raw = ReadString(dict, key);
+        return raw is null ? defaultValue : bool.TryParse(raw, out var b) ? b : defaultValue;
+    }
+
+    private static IReadOnlyList<string> ReadStringList(IDictionary dict, string key)
+    {
+        foreach (DictionaryEntry entry in dict)
+        {
+            if (!string.Equals(entry.Key?.ToString(), key, StringComparison.Ordinal)) continue;
+            if (entry.Value is string s) return string.IsNullOrWhiteSpace(s) ? [] : [s];
+            if (entry.Value is IEnumerable seq)
+            {
+                var items = new List<string>();
+                foreach (var item in seq)
+                {
+                    var str = item?.ToString();
+                    if (!string.IsNullOrWhiteSpace(str)) items.Add(str);
+                }
+                return items;
+            }
+        }
+        return [];
+    }
+
+    private static string? GetExt(ConceptDocument doc, string key) =>
+        doc.Frontmatter?.Extensions is not null && doc.Frontmatter.Extensions.TryGetValue(key, out var val)
+            ? val?.ToString()
+            : null;
+
+    private static IReadOnlyList<string> GetExtList(ConceptDocument doc, string key)
+    {
+        if (doc.Frontmatter?.Extensions is null || !doc.Frontmatter.Extensions.TryGetValue(key, out var val) || val is null)
+        {
+            return [];
+        }
+        if (val is string s) return string.IsNullOrWhiteSpace(s) ? [] : [s];
+        if (val is IEnumerable seq)
+        {
+            var items = new List<string>();
+            foreach (var item in seq)
+            {
+                var str = item?.ToString();
+                if (!string.IsNullOrWhiteSpace(str)) items.Add(str);
+            }
+            return items;
+        }
+        return [];
+    }
+}

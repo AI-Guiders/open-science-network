@@ -1,3 +1,4 @@
+using OpenKnowledgeFormat;
 using OpenScienceNetwork;
 using Xunit;
 
@@ -82,6 +83,75 @@ public sealed class OsnWorkflowTests
             var result = OsnValidator.Validate(tempBundle, config);
             Assert.False(result.IsSuccess);
             Assert.Single(result.SortPurityErrors);
+        }
+        finally
+        {
+            if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PublicationRenderer_AssemblesSectionsAndProofsFromGraph()
+    {
+        var tempBundle = Path.Combine(Path.GetTempPath(), "osn-pub-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "claims"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "proofs"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "publications"));
+        try
+        {
+            File.WriteAllText(Path.Combine(tempBundle, "claims", "lemma-01.md"), """
+                ---
+                type: Claim
+                title: "01. Odd step identity"
+                description: "Identity for consecutive squares."
+                status: stable
+                sort: M
+                ---
+                $(n + 1)^2 - n^2 = 2n + 1$.
+                """);
+            File.WriteAllText(Path.Combine(tempBundle, "proofs", "lemma-01-text.md"), """
+                ---
+                type: Proof
+                title: "Algebraic proof"
+                description: "Direct expansion."
+                status: stable
+                sort: M
+                kind: Text
+                proves: "claims/lemma-01.md"
+                ---
+                Expand $(n+1)^2$.
+                """);
+            File.WriteAllText(Path.Combine(tempBundle, "publications", "paper.md"), """
+                ---
+                type: Publication
+                title: "Minimal Paper"
+                description: "A paper assembled from the minimal OSN graph."
+                status: stable
+                authors:
+                  - "D. Karataev"
+                sections:
+                  - heading: "1. Main Result"
+                    intro: "Here is the core identity."
+                    include_proofs: true
+                    nodes:
+                      - claims/lemma-01.md
+                    outro: "End of section."
+                ---
+                Introduction text.
+                """);
+
+            var config = new OsnProfileConfig(".", "", "", "Source", "Passport", [], [], []);
+            var validation = OsnValidator.Validate(tempBundle, config, updateBundleIndex: false);
+            Assert.True(validation.IsSuccess);
+
+            var md = OsnPublicationRenderer.Render("publications/paper.md", validation, config);
+            Assert.Contains("# Minimal Paper", md);
+            Assert.Contains("*D. Karataev*", md);
+            Assert.Contains("## 1. Main Result", md);
+            Assert.Contains("Here is the core identity.", md);
+            Assert.Contains("### 01. Odd step identity", md);
+            Assert.Contains("**Доказательство (Text).** Expand $(n+1)^2$.", md);
+            Assert.Contains("End of section.", md);
         }
         finally
         {

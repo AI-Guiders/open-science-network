@@ -1,8 +1,9 @@
+using System.Text;
 using OpenScienceNetwork;
 
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("Usage: osn <validate|build> <profile.json>");
+    Console.Error.WriteLine("Usage: osn <validate|build|publish> <profile.json> [publication-rel-path] [-o <output.md>]");
     return 1;
 }
 
@@ -34,6 +35,13 @@ foreach (var se in result.SortPurityErrors)
 {
     Console.Error.WriteLine($"  {se}");
 }
+if (result.PublicationErrors is not null)
+{
+    foreach (var pe in result.PublicationErrors)
+    {
+        Console.Error.WriteLine($"  {pe}");
+    }
+}
 
 if (!result.IsSuccess)
 {
@@ -50,6 +58,64 @@ if (command == "build")
 if (command == "validate")
 {
     Console.WriteLine($"Validation passed (DAG: {result.TopologicalClaims.Count} claims).");
+    return 0;
+}
+
+if (command == "publish")
+{
+    string? pubPathArg = null;
+    string? outFileArg = null;
+    for (var i = 2; i < args.Length; i++)
+    {
+        if (args[i] == "-o" && i + 1 < args.Length)
+        {
+            outFileArg = args[++i];
+        }
+        else if (pubPathArg is null)
+        {
+            pubPathArg = args[i].Replace('\\', '/').TrimStart('/');
+        }
+    }
+
+    var pubKeys = result.Documents
+        .Where(kv => string.Equals(kv.Value.Frontmatter?.Type, "Publication", StringComparison.Ordinal))
+        .Select(kv => kv.Key)
+        .OrderBy(k => k, StringComparer.Ordinal)
+        .ToList();
+
+    if (pubPathArg is not null)
+    {
+        if (!result.Documents.ContainsKey(pubPathArg))
+        {
+            Console.Error.WriteLine($"Publication not found: {pubPathArg}");
+            return 1;
+        }
+        pubKeys = [pubPathArg];
+    }
+    else if (pubKeys.Count == 0)
+    {
+        Console.Error.WriteLine("No Publication documents found in bundle.");
+        return 1;
+    }
+
+    foreach (var key in pubKeys)
+    {
+        var rendered = OsnPublicationRenderer.Render(key, result, config);
+        if (outFileArg is not null && pubKeys.Count == 1)
+        {
+            var fullOut = Path.GetFullPath(outFileArg);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullOut)!);
+            File.WriteAllText(fullOut, rendered, new UTF8Encoding(false));
+            Console.WriteLine($"Published {key} -> {fullOut}");
+        }
+        else
+        {
+            var defaultOut = Path.Combine(baseDir, "_published", Path.GetFileName(key));
+            Directory.CreateDirectory(Path.GetDirectoryName(defaultOut)!);
+            File.WriteAllText(defaultOut, rendered, new UTF8Encoding(false));
+            Console.WriteLine($"Published {key} -> {defaultOut}");
+        }
+    }
     return 0;
 }
 

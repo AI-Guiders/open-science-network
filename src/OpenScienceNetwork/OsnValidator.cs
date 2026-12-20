@@ -9,9 +9,13 @@ public sealed record OsnValidationResult(
     IReadOnlyDictionary<string, ConceptDocument> Documents,
     IReadOnlyDictionary<string, string> Bodies,
     ConceptGraph Graph,
-    IReadOnlyList<string> TopologicalClaims)
+    IReadOnlyList<string> TopologicalClaims,
+    IReadOnlyList<string>? PublicationErrors = null)
 {
-    public bool IsSuccess => OkfResult.ErrorCount == 0 && SortPurityErrors.Count == 0;
+    public bool IsSuccess =>
+        OkfResult.ErrorCount == 0 &&
+        SortPurityErrors.Count == 0 &&
+        (PublicationErrors?.Count ?? 0) == 0;
 }
 
 public static class OsnValidator
@@ -35,6 +39,7 @@ public static class OsnValidator
                 ["problems"] = "Problems",
                 ["statements"] = "Statements",
                 ["solutions"] = "Solutions",
+                ["publications"] = "Publications",
                 ["next-steps"] = "Next Steps (Hypotheses)",
                 ["diary"] = "Research Diary"
             };
@@ -92,8 +97,17 @@ public static class OsnValidator
             }
         }
 
+        var pubErrors = new List<string>();
+        foreach (var (path, doc) in docs)
+        {
+            if (string.Equals(doc.Frontmatter?.Type, "Publication", StringComparison.Ordinal))
+            {
+                pubErrors.AddRange(OsnPublicationRenderer.ValidatePublicationNodes(path, doc, docs));
+            }
+        }
+
         var topoClaims = graph.TopologicalOrder((path, _) => path.StartsWith("claims/", StringComparison.Ordinal));
-        return new OsnValidationResult(okfResult, sortErrors, docs, bodies, graph, topoClaims);
+        return new OsnValidationResult(okfResult, sortErrors, docs, bodies, graph, topoClaims, pubErrors);
     }
 
     internal static string NormalizeRel(string p) => p.Replace('\\', '/').TrimStart('/');
