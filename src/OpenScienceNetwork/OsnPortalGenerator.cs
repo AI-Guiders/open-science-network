@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 using OpenKnowledgeFormat;
@@ -23,6 +24,7 @@ public static class OsnPortalGenerator
             ? ""
             : Path.GetFullPath(Path.Combine(baseDir, config.WikidataCache));
         var wikidataByQid = LoadWikidataCache(wikidataPath);
+        var abbrMap = CollectAbbreviations(validation.Documents);
 
         var relations = new RelationGraphs(
             Proves: ConceptGraph.Build(validation.Documents, dependencyKey: "proves"),
@@ -52,6 +54,7 @@ public static class OsnPortalGenerator
                     relations,
                     i,
                     wikidataByQid,
+                    abbrMap,
                     config,
                     labels);
             }
@@ -66,6 +69,7 @@ public static class OsnPortalGenerator
                     relations,
                     null,
                     wikidataByQid,
+                    abbrMap,
                     config,
                     labels);
             }
@@ -113,6 +117,7 @@ public static class OsnPortalGenerator
         RelationGraphs relations,
         int? topoIndex,
         IReadOnlyDictionary<string, WikidataEntry> wikidataByQid,
+        IReadOnlyDictionary<string, string> abbrMap,
         OsnProfileConfig config,
         OsnLabels labels)
     {
@@ -171,7 +176,38 @@ public static class OsnPortalGenerator
 
         var outPath = Path.Combine(outRoot, rel.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-        File.WriteAllText(outPath, OsnMarkdownAst.RenderNormalized(ast), new UTF8Encoding(false));
+        var rendered = AppendAbbreviationsFooter(OsnMarkdownAst.RenderNormalized(ast), abbrMap);
+        File.WriteAllText(outPath, rendered, new UTF8Encoding(false));
+    }
+
+    private static Dictionary<string, string> CollectAbbreviations(IReadOnlyDictionary<string, ConceptDocument> docs)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var rel in docs.Keys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var meta = docs[rel].GetProfile<OsnNodeMeta>();
+            if (meta?.Abbr is null) continue;
+            foreach (var (k, v) in meta.Abbr)
+            {
+                if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                {
+                    map[k.Trim()] = v.Trim();
+                }
+            }
+        }
+        return map;
+    }
+
+    private static string AppendAbbreviationsFooter(string markdown, IReadOnlyDictionary<string, string> abbrMap)
+    {
+        if (abbrMap.Count == 0) return markdown;
+        var matched = abbrMap
+            .Where(kv => Regex.IsMatch(markdown, $@"(?<![\p{{L}}\p{{N}}_]){Regex.Escape(kv.Key)}(?![\p{{L}}\p{{N}}_])"))
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .ToList();
+        if (matched.Count == 0) return markdown;
+        var lines = matched.Select(kv => $"*[{kv.Key}]: {kv.Value}");
+        return markdown.TrimEnd() + "\n\n" + string.Join("\n", lines) + "\n";
     }
 
     private sealed record AttachedItem(string Path, int Priority, string HeadingVerb, string DefaultKind);

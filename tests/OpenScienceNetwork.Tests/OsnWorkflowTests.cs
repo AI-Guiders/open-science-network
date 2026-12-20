@@ -194,4 +194,50 @@ public sealed class OsnWorkflowTests
         Assert.Equal("face-centered cubic", entry.LabelEn);
         Assert.Equal("CubicClosePacking", entry.MathWorldId);
     }
+
+    [Fact]
+    public void Portal_RendersAbbreviationsFromMeta()
+    {
+        var tempBundle = Path.Combine(Path.GetTempPath(), $"osn-abbr-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempBundle, "theories"));
+        Directory.CreateDirectory(Path.Combine(tempBundle, "claims"));
+        try
+        {
+            File.WriteAllText(Path.Combine(tempBundle, "theories", "dqm.md"), """
+                ---
+                type: Theory
+                title: "DQM Theory"
+                description: "Discrete Quantum Mechanics"
+                status: stable
+                abbr:
+                  DQM: "Discrete Quantum Mechanics"
+                  NLSE: "Nonlinear Schrodinger Equation"
+                ---
+                Core theory using DQM.
+                """);
+            File.WriteAllText(Path.Combine(tempBundle, "claims", "c1.md"), """
+                ---
+                type: Claim
+                title: "NLSE limit"
+                description: "Macro limit"
+                status: stable
+                ---
+                In DQM we obtain NLSE.
+                """);
+
+            var outDir = Path.Combine(tempBundle, "out");
+            var config = new OsnProfileConfig(".", "", "", "Source", "Passport", [new OutputTarget(outDir, "en")], [], []);
+            var validation = OsnValidator.Validate(tempBundle, config, updateBundleIndex: false);
+            Assert.True(validation.IsSuccess);
+
+            OsnPortalGenerator.BuildOutputs(tempBundle, config, validation);
+            var rendered = File.ReadAllText(Path.Combine(outDir, "claims", "c1.md"));
+            Assert.Contains("*[DQM]: Discrete Quantum Mechanics", rendered);
+            Assert.Contains("*[NLSE]: Nonlinear Schrodinger Equation", rendered);
+        }
+        finally
+        {
+            if (Directory.Exists(tempBundle)) Directory.Delete(tempBundle, recursive: true);
+        }
+    }
 }

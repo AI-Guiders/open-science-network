@@ -40,6 +40,7 @@ public sealed class OsnNodeMeta
     public string? Verifies { get; set; }
     public string? Plan { get; set; }
     public List<string> File { get; set; } = [];
+    public Dictionary<string, string>? Abbr { get; set; }
 }
 
 internal static class OsnMarkdownAst
