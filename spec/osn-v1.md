@@ -5,7 +5,7 @@
 | `type:` (OKF) | Роль (`osn_kind:`) | Основные связи |
 |---|---|---|
 | `Theory` | `Theory` | `depends_on:`, `hoare_pre:`, `hoare_post:` |
-| `Entity` | `Entity` | `sort_m:`, `sort_t:`, `wikidata:` |
+| `Entity` | `Entity` (`kind: Equation \| Constant \| Field \| Invariant \| Object`) | `kind:`, `sort_m:`, `sort_t:`, `wikidata:` |
 | `Definition` | `Definition` | `depends_on:`, `entity:`, `sort:`, `wikidata:` |
 | `Operator` | `Operator` | `depends_on:`, `signature:`, `sort:` |
 | `Claim` | `Axiom \| Lemma \| Theorem \| Corollary \| Prediction \| Observation \| Hypothesis` | `depends_on:` (образует ациклический граф `Claim Graph`) |

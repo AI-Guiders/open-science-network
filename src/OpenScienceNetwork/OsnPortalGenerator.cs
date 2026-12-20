@@ -358,7 +358,9 @@ public static class OsnPortalGenerator
         OsnProfileConfig config,
         OsnLabels labels)
     {
-        var kind = meta.OsnKind ?? fm.Type ?? "Note";
+        var kind = (string.Equals(fm.Type, "Entity", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(meta.Kind))
+            ? meta.Kind
+            : (meta.OsnKind ?? fm.Type ?? "Note");
         var status = fm.Status ?? "draft";
         var lang = meta.Language ?? "ru-RU";
 
