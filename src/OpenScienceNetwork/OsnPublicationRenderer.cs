@@ -1,6 +1,11 @@
 using System.Collections;
-using System.Text;
+using Markdig;
+using Markdig.Extensions.Yaml;
+using Markdig.Renderers.Normalize;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 using OpenKnowledgeFormat;
+using OpenKnowledgeFormat.Serialization;
 
 namespace OpenScienceNetwork;
 
@@ -63,7 +68,6 @@ public static class OsnPublicationRenderer
         OsnProfileConfig config)
     {
         var doc = validation.Documents[publicationRelPath];
-        var body = validation.Bodies[publicationRelPath];
         var title = doc.Frontmatter?.Title ?? publicationRelPath;
         var description = doc.Frontmatter?.Description;
         var authors = GetExtList(doc, "authors");
@@ -72,75 +76,48 @@ public static class OsnPublicationRenderer
         var abs = GetExt(doc, "abstract");
         var ack = GetExt(doc, "acknowledgments");
         var sections = ParseSections(doc);
+        var isRu = (GetExt(doc, "language") ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
 
-        var sb = new StringBuilder();
-        sb.AppendLine($"# {title}");
-        sb.AppendLine();
+        var proofsByTarget = IndexByExtension(validation.Documents, "proves");
+        var solutionsByTarget = IndexByExtension(validation.Documents, "solves");
 
-        if (authors.Count > 0 || !string.IsNullOrWhiteSpace(venue) || !string.IsNullOrWhiteSpace(date))
+        var ast = new MarkdownDocument();
+        ast.Add(MakeHeading(1, title));
+
+        var metaParts = new List<string>();
+        if (authors.Count > 0) metaParts.Add(string.Join(", ", authors));
+        if (!string.IsNullOrWhiteSpace(venue)) metaParts.Add(venue);
+        if (!string.IsNullOrWhiteSpace(date)) metaParts.Add(date);
+        if (metaParts.Count > 0)
         {
-            var metaParts = new List<string>();
-            if (authors.Count > 0) metaParts.Add(string.Join(", ", authors));
-            if (!string.IsNullOrWhiteSpace(venue)) metaParts.Add(venue);
-            if (!string.IsNullOrWhiteSpace(date)) metaParts.Add(date);
-            sb.AppendLine($"*{string.Join(" · ", metaParts)}*");
-            sb.AppendLine();
+            ast.Add(MakeParagraph(MakeEmphasis(string.Join(" · ", metaParts), isDouble: false)));
         }
 
         var abstractText = !string.IsNullOrWhiteSpace(abs) ? abs : description;
         if (!string.IsNullOrWhiteSpace(abstractText))
         {
-            sb.AppendLine("> **Аннотация.** " + abstractText.Trim());
-            sb.AppendLine();
+            var quote = new QuoteBlock(null!) { QuoteChar = '>' };
+            var p = new ParagraphBlock();
+            var inline = new ContainerInline();
+            inline.AppendChild(MakeEmphasis(isRu ? "Аннотация." : "Abstract.", isDouble: true));
+            inline.AppendChild(new LiteralInline(" " + abstractText.Trim()));
+            p.Inline = inline;
+            quote.Add(p);
+            ast.Add(quote);
         }
 
-        if (!string.IsNullOrWhiteSpace(body))
-        {
-            sb.AppendLine(body.Trim());
-            sb.AppendLine();
-        }
+        AppendAstBody(ast, validation.Bodies[publicationRelPath]);
 
-        // Index proofs, plans, solutions by target path
-        var proofsByTarget = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        var solutionsByTarget = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var (rel, d) in validation.Documents)
-        {
-            var proves = GetExt(d, "proves")?.Replace('\\', '/').TrimStart('/');
-            if (!string.IsNullOrWhiteSpace(proves))
-            {
-                if (!proofsByTarget.TryGetValue(proves, out var list))
-                {
-                    list = [];
-                    proofsByTarget[proves] = list;
-                }
-                list.Add(rel);
-            }
-            var solves = GetExt(d, "solves")?.Replace('\\', '/').TrimStart('/');
-            if (!string.IsNullOrWhiteSpace(solves))
-            {
-                if (!solutionsByTarget.TryGetValue(solves, out var list))
-                {
-                    list = [];
-                    solutionsByTarget[solves] = list;
-                }
-                list.Add(rel);
-            }
-        }
-
-        var isRu = (GetExt(doc, "language") ?? "").StartsWith("ru", StringComparison.OrdinalIgnoreCase);
         var kindCounters = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
         foreach (var sec in sections)
         {
             if (!string.IsNullOrWhiteSpace(sec.Heading))
             {
-                sb.AppendLine($"## {sec.Heading}");
-                sb.AppendLine();
+                ast.Add(MakeHeading(2, sec.Heading));
             }
             if (!string.IsNullOrWhiteSpace(sec.Intro))
             {
-                sb.AppendLine(sec.Intro.Trim());
-                sb.AppendLine();
+                AppendAstBody(ast, sec.Intro);
             }
 
             foreach (var rawNode in sec.Nodes)
@@ -149,36 +126,31 @@ public static class OsnPublicationRenderer
                 if (!validation.Documents.TryGetValue(nodeRel, out var nodeDoc)) continue;
                 var nodeTitle = nodeDoc.Frontmatter?.Title ?? nodeRel;
                 var nodeKind = GetExt(nodeDoc, "osn_kind") ?? nodeDoc.Frontmatter?.Type ?? "";
-                var nodeBody = validation.Bodies[nodeRel];
-
                 var roleLabel = FormatRoleLabel(nodeKind, isRu);
                 var isBoxedDefinition = string.Equals(nodeKind, "Definition", StringComparison.OrdinalIgnoreCase);
+
+                if (isBoxedDefinition)
+                {
+                    ast.Add(new ThematicBreakBlock(null!));
+                }
+
                 if (!string.IsNullOrWhiteSpace(roleLabel))
                 {
                     kindCounters.TryGetValue(roleLabel, out var n);
                     n++;
                     kindCounters[roleLabel] = n;
-                    if (isBoxedDefinition)
-                    {
-                        sb.AppendLine("---");
-                        sb.AppendLine();
-                    }
-                    sb.AppendLine($"### {roleLabel} {n}. {nodeTitle}");
+                    ast.Add(MakeHeading(3, $"{roleLabel} {n}. {nodeTitle}"));
                 }
                 else
                 {
-                    sb.AppendLine($"### {nodeTitle}");
+                    ast.Add(MakeHeading(3, nodeTitle));
                 }
-                sb.AppendLine();
-                if (!string.IsNullOrWhiteSpace(nodeBody))
-                {
-                    sb.AppendLine(nodeBody.Trim());
-                    sb.AppendLine();
-                }
+
+                AppendAstBody(ast, validation.Bodies[nodeRel]);
+
                 if (isBoxedDefinition)
                 {
-                    sb.AppendLine("---");
-                    sb.AppendLine();
+                    ast.Add(new ThematicBreakBlock(null!));
                 }
 
                 if (sec.IncludeProofs && proofsByTarget.TryGetValue(nodeRel, out var proofRels))
@@ -187,25 +159,15 @@ public static class OsnPublicationRenderer
                     {
                         var pDoc = validation.Documents[pRel];
                         var pKind = GetExt(pDoc, "kind") ?? "Text";
-                        var pBody = validation.Bodies[pRel];
                         if (string.Equals(pKind, "Machine", StringComparison.OrdinalIgnoreCase))
                         {
-                            var prover = GetExt(pDoc, "prover") ?? "Formal";
-                            var thm = GetExt(pDoc, "theorem") ?? "";
-                            var files = GetExtList(pDoc, "file");
-                            var fileLink = files.Count > 0
-                                ? $"[`{files[0]}`]({ResolveSourceUrl(files[0], config)})"
-                                : pRel;
-                            var thmText = string.IsNullOrWhiteSpace(thm) ? "" : $" (`{thm}`)";
-                            sb.AppendLine($"- **Формальная верификация ({prover}):** {fileLink}{thmText}");
-                            sb.AppendLine();
+                            ast.Add(MakeMachineProofList(pRel, pDoc, config, isRu));
                         }
-                        else if (!string.IsNullOrWhiteSpace(pBody))
+                        else if (!string.IsNullOrWhiteSpace(validation.Bodies[pRel]))
                         {
-                            sb.AppendLine($"**Доказательство ({pKind}):**");
-                            sb.AppendLine();
-                            sb.AppendLine(pBody.Trim());
-                            sb.AppendLine();
+                            var label = isRu ? $"Доказательство ({pKind}):" : $"Proof ({pKind}):";
+                            ast.Add(MakeParagraph(MakeEmphasis(label, isDouble: true)));
+                            AppendAstBody(ast, validation.Bodies[pRel]);
                         }
                     }
                 }
@@ -216,13 +178,11 @@ public static class OsnPublicationRenderer
                     {
                         var sDoc = validation.Documents[sRel];
                         var sKind = GetExt(sDoc, "kind") ?? "Text";
-                        var sBody = validation.Bodies[sRel];
-                        if (!string.IsNullOrWhiteSpace(sBody))
+                        if (!string.IsNullOrWhiteSpace(validation.Bodies[sRel]))
                         {
-                            sb.AppendLine($"**Решение ({sKind}):**");
-                            sb.AppendLine();
-                            sb.AppendLine(sBody.Trim());
-                            sb.AppendLine();
+                            var label = isRu ? $"Решение ({sKind}):" : $"Solution ({sKind}):";
+                            ast.Add(MakeParagraph(MakeEmphasis(label, isDouble: true)));
+                            AppendAstBody(ast, validation.Bodies[sRel]);
                         }
                     }
                 }
@@ -230,20 +190,125 @@ public static class OsnPublicationRenderer
 
             if (!string.IsNullOrWhiteSpace(sec.Outro))
             {
-                sb.AppendLine(sec.Outro.Trim());
-                sb.AppendLine();
+                AppendAstBody(ast, sec.Outro);
             }
         }
 
         if (!string.IsNullOrWhiteSpace(ack))
         {
-            sb.AppendLine("## Благодарности");
-            sb.AppendLine();
-            sb.AppendLine(ack.Trim());
-            sb.AppendLine();
+            ast.Add(MakeHeading(2, isRu ? "Благодарности" : "Acknowledgments"));
+            AppendAstBody(ast, ack);
         }
 
-        return sb.ToString().TrimEnd() + "\n";
+        return RenderNormalized(ast);
+    }
+
+    private static string RenderNormalized(MarkdownDocument document)
+    {
+        using var writer = new StringWriter { NewLine = "\n" };
+        var renderer = new NormalizeRenderer(writer);
+        OkfMarkdownPipeline.Default.Setup(renderer);
+        renderer.Render(document);
+        return writer.ToString().TrimEnd() + "\n";
+    }
+
+    private static void AppendAstBody(MarkdownDocument target, string markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return;
+        var parsed = Markdown.Parse(markdown, OkfMarkdownPipeline.Default);
+        while (parsed.Count > 0)
+        {
+            var block = parsed[0];
+            parsed.RemoveAt(0);
+            if (block is YamlFrontMatterBlock) continue;
+            target.Add(block);
+        }
+    }
+
+    private static HeadingBlock MakeHeading(int level, string text)
+    {
+        var heading = new HeadingBlock(null!) { Level = level, HeaderChar = '#' };
+        var inline = new ContainerInline();
+        inline.AppendChild(new LiteralInline(text));
+        heading.Inline = inline;
+        return heading;
+    }
+
+    private static ParagraphBlock MakeParagraph(Inline child)
+    {
+        var p = new ParagraphBlock();
+        var inline = new ContainerInline();
+        inline.AppendChild(child);
+        p.Inline = inline;
+        return p;
+    }
+
+    private static EmphasisInline MakeEmphasis(string text, bool isDouble)
+    {
+        var emp = new EmphasisInline { DelimiterChar = '*', DelimiterCount = isDouble ? 2 : 1 };
+        emp.AppendChild(new LiteralInline(text));
+        return emp;
+    }
+
+    private static ListBlock MakeMachineProofList(
+        string pRel,
+        ConceptDocument pDoc,
+        OsnProfileConfig config,
+        bool isRu)
+    {
+        var prover = GetExt(pDoc, "prover") ?? "Formal";
+        var thm = GetExt(pDoc, "theorem") ?? "";
+        var files = GetExtList(pDoc, "file");
+
+        var p = new ParagraphBlock();
+        var inline = new ContainerInline();
+        var label = isRu ? $"Формальная верификация ({prover}):" : $"Formal verification ({prover}):";
+        inline.AppendChild(MakeEmphasis(label, isDouble: true));
+        inline.AppendChild(new LiteralInline(" "));
+
+        if (files.Count > 0)
+        {
+            var link = new LinkInline { Url = ResolveSourceUrl(files[0], config) };
+            link.AppendChild(new CodeInline(files[0]));
+            inline.AppendChild(link);
+        }
+        else
+        {
+            inline.AppendChild(new LiteralInline(pRel));
+        }
+
+        if (!string.IsNullOrWhiteSpace(thm))
+        {
+            inline.AppendChild(new LiteralInline(" ("));
+            inline.AppendChild(new CodeInline(thm));
+            inline.AppendChild(new LiteralInline(")"));
+        }
+        p.Inline = inline;
+
+        var list = new ListBlock(null!) { BulletType = '-', IsOrdered = false };
+        var item = new ListItemBlock(null!);
+        item.Add(p);
+        list.Add(item);
+        return list;
+    }
+
+    private static Dictionary<string, List<string>> IndexByExtension(
+        IReadOnlyDictionary<string, ConceptDocument> docs,
+        string key)
+    {
+        var index = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (rel, d) in docs)
+        {
+            var target = GetExt(d, key)?.Replace('\\', '/').TrimStart('/');
+            if (string.IsNullOrWhiteSpace(target)) continue;
+            if (!index.TryGetValue(target, out var list))
+            {
+                list = [];
+                index[target] = list;
+            }
+            list.Add(rel);
+        }
+        return index;
     }
 
     private static string FormatRoleLabel(string osnKind, bool isRu) => osnKind switch
